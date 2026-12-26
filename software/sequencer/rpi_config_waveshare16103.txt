@@ -1,0 +1,67 @@
+# OpenFilmText - Waveshare 5.5inch HDMI AMOLED (SKU 16103) on Raspberry Pi
+# Target: landscape 1920x1080, shown 1:1 (one image pixel = one panel pixel).
+#
+# The panel is portrait by default: its EDID reports 1080x1920.
+# Sources (checked, not guessed):
+#   * Waveshare wiki "5.5inch HDMI AMOLED", section "Working with Raspberry Pi"
+#     and "Display Rotation" (archived copy of waveshare.com/wiki/5.5inch_HDMI_AMOLED;
+#     same timings on docs.waveshare.net).
+#   * Waveshare "HDMI-Bookworm-Rotate" template: Bookworm Lite rotation via
+#     /boot/firmware/cmdline.txt, e.g. video=HDMI-A-1:400x1280M@60,rotate=90,
+#     "change to the screen's actual resolution"; rotate=90 clockwise,
+#     rotate=270 counter-clockwise.
+#   * Raspberry Pi documentation, display configuration (console / KMS):
+#     video=<display>:<width>x<height>M@<refresh_rate>[,rotate=<deg>]
+#     HDMI-A-1 = first HDMI output (HDMI0 on Pi 4 / Pi 5).
+#
+# ---------------------------------------------------------------------------
+# A) Legacy Raspberry Pi OS (Buster / older, no vc4-kms-v3d): /boot/config.txt
+# ---------------------------------------------------------------------------
+# Append to the end of /boot/config.txt (Waveshare official settings):
+#
+#   max_framebuffer_height=1920
+#   config_hdmi_boost=10
+#   hdmi_group=2
+#   hdmi_force_hotplug=1
+#   hdmi_mode=87
+#   hdmi_timings=1080 1 80 16 80 1920 1 4 10 16 0 0 0 60 0 146950000 3
+#
+# Landscape rotation without KMS/FKMS (Waveshare: 0=0, 1=90, 2=180, 3=270 deg):
+#
+#   display_rotate=3
+#
+# Bullseye with KMS/FKMS and the desktop: Waveshare rotates with
+#   xrandr -o 1
+# added to /etc/xdg/lxsession/LXDE-pi/autostart (there 1 = 270 degrees).
+#
+# ---------------------------------------------------------------------------
+# B) Raspberry Pi OS Bookworm (KMS, files live under /boot/firmware)
+# ---------------------------------------------------------------------------
+# Bookworm drives HDMI through KMS and uses the panel EDID (portrait 1080x1920).
+# The legacy hdmi_timings / display_rotate lines above are ignored by KMS.
+#
+# Desktop: Screen Configuration -> HDMI-A-1 -> Orientation -> Right (or Left),
+# Apply. Disable scaling (scale 1.0).
+#
+# Lite / console (recommended for the film writer): edit
+#   sudo nano /boot/firmware/cmdline.txt
+# Keep the whole file on ONE line and add this parameter (native portrait
+# mode, rotated to landscape):
+#
+#   video=HDMI-A-1:1080x1920M@60,rotate=90
+#
+# rotate=90 is clockwise; if the image is upside down use rotate=270.
+# Also add consoleblank=0 on the same line so the console does not blank
+# the panel during a long exposure run.
+#
+# Reboot, then verify the framebuffer is landscape 1920x1080 and 32 or 16 bpp:
+#   cat /sys/class/graphics/fb0/virtual_size      # expect 1920,1080
+#   cat /sys/class/graphics/fb0/bits_per_pixel    # expect 32 (or 16)
+#   cat /sys/class/graphics/fb0/stride
+#
+# If virtual_size is 1080,1920 the rotation did not take effect: check that
+# cmdline.txt is still a single line and that the connector name matches
+# (ls /sys/class/drm; HDMI-A-2 is the second HDMI port on Pi 4 / Pi 5).
+#
+# Disable screen blanking in the desktop session as well, and power the panel
+# from 5 V via its Micro-USB power input.

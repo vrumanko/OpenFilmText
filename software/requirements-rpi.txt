@@ -1,0 +1,8 @@
+# Raspberry Pi hardware backend (sequencer --backend rpi)
+# gpiozero drives the optocoupler; lgpio is the pin library used on Pi 5
+# and works on Pi 3 / Pi 4 as well.
+gpiozero>=2.0
+lgpio>=0.2
+# Optional fullscreen SDL2 display driver (--display-driver pygame).
+# The default fbdev driver needs only the Python standard library + Pillow.
+# pygame>=2.5

@@ -114,3 +114,45 @@ The **current transfer ratio (CTR)** of PC817 is typically 50–600 % depending 
 4. Connect the isolated output to the camera **without film**, with fresh batteries in the camera/motor drive.
 5. Trigger manually from the controller shell and confirm single release and advance.
 6. Only then load film.
+
+## 9. Raspberry Pi 40-pin header wiring
+
+Default sequencer settings: --backend rpi, --gpio-pin 17 (BCM 17 = physical pin 11), active high. The GPIO sources the optocoupler LED. Use --gpio-active-low only if the LED is wired to be sunk by the pin (anode to 3.3 V); the schematic below is the active-high circuit.
+
+| Raspberry Pi header | Signal | Connects to |
+|---|---|---|
+| Pin 11 | GPIO 17 (BCM) | 330 Ω resistor, then PC817 / 4N35 pin 1 (LED anode) |
+| Pin 9 | GND | PC817 / 4N35 pin 2 (LED cathode) |
+| — | isolated output | PC817 / 4N35 pin 4 (collector) and pin 3 (emitter) to the 2.5 mm plug for the Canon AE Motor Drive FN remote socket |
+
+330 Ω gives about (3.3 − 1.2) / 330 ≈ 6 mA LED current, within a comfortable range for a Pi GPIO.
+
+```
+ Raspberry Pi 40-pin header                         PC817 / 4N35 (DIP-4)
+ (pin 1 at the end nearest the SD card / corner)
+
+        pin 9  GND  -------------------------------+
+                                                   |
+        pin 11 BCM17 ----[ 330 ohm ]----+          |
+                                        |          |
+                                   pin 1|          |pin 2
+                                   anode|>|  LED   |cathode
+                                        +----------+
+                                              ||  optical isolation
+                                   pin 4  C --||-- phototransistor
+                                          |
+                                          +---- tip or sleeve of 2.5 mm plug
+                                   pin 3  E
+                                          |
+                                          +---- other contact of 2.5 mm plug
+                                                     |
+                                                     v
+                                      Canon AE Motor Drive FN
+                                      remote socket (2.5 mm, not T3)
+
+ No copper connection between Pi GND and the camera / motor-drive circuit.
+```
+
+Polarity on the isolated side: the phototransistor conducts in one direction. Before connecting the motor drive, measure the open-circuit voltage and polarity of the 2.5 mm remote socket with a multimeter (DC volts). Connect collector (pin 4) to the positive contact and emitter (pin 3) to the negative contact. If the reading is 0 V or the polarity is unclear, do not guess: re-check with the multimeter, and use a reed relay if the input is not polarity-defined. See section 4 and [camera_pinouts.md](camera_pinouts.md).
+
+Software behaviour: the pin starts released (contact open). shutter_open() asserts the LED for Bulb; shutter_close() releases it. Aborting the sequencer (Ctrl+C / SIGINT, or SIGTERM) blanks the display and releases the contact so the Canon New F-1 is not left in Bulb.

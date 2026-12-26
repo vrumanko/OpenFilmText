@@ -1,6 +1,6 @@
 # OpenFilmText software
 
-Python 3 tools for preparing and sequencing film exposures. All tools run offline and need only [Pillow](https://python-pillow.org/) (renderer and calibration chart); the sequencer uses only the Python standard library.
+Python 3 tools for preparing and sequencing film exposures. All tools run offline and need only [Pillow](https://python-pillow.org/) (renderer and calibration chart); the sequencer dry-run backend uses only the Python standard library. The Raspberry Pi backend additionally needs the packages in requirements-rpi.txt.
 
 SPDX-License-Identifier: MIT (see [../LICENSE-SOFTWARE](../LICENSE-SOFTWARE)).
 
@@ -22,6 +22,10 @@ Python 3.9 or newer is recommended.
 | `sequencer/sequencer.py` | Exposure state machine with dry-run backend and JSON run log |
 | `calibration/generate_test_chart.py` | Focus / resolution calibration chart |
 | `requirements.txt` | Python dependencies |
+| `requirements-rpi.txt` | Raspberry Pi backend dependencies (gpiozero, lgpio) |
+| `sequencer/rpi_display.py` | 1:1 HDMI output (fbdev or pygame) |
+| `sequencer/rpi_gpio.py` | GPIO optocoupler shutter trigger |
+| `sequencer/rpi_config_waveshare16103.txt` | Waveshare panel config for legacy and Bookworm |
 
 ## Display presets
 
@@ -147,3 +151,58 @@ The chart contains an alignment border, corner and centre crosshairs, vertical a
 ## Generated files
 
 Write outputs to `output/` (ignored by git).
+
+## Raspberry Pi backend
+
+--backend rpi drives the Waveshare 5.5" HDMI AMOLED fullscreen at 1:1 and the optocoupler shutter on GPIO. --backend gpio is an alias of --backend rpi.
+
+### Setup
+
+1. Configure the panel for landscape 1920 × 1080. Ready-to-use settings for legacy config.txt and for Raspberry Pi OS Bookworm KMS are in [sequencer/rpi_config_waveshare16103.txt](sequencer/rpi_config_waveshare16103.txt). After reboot check:
+
+```bash
+cat /sys/class/graphics/fb0/virtual_size      # expect 1920,1080
+cat /sys/class/graphics/fb0/bits_per_pixel    # 32 or 16
+```
+
+2. Install dependencies:
+
+```bash
+pip install -r software/requirements.txt
+pip install -r software/requirements-rpi.txt
+# optional, only for --display-driver pygame:
+# pip install pygame
+```
+
+3. Wire the optocoupler as described in [../electronics/shutter_trigger.md](../electronics/shutter_trigger.md): physical pin 11 (BCM 17) → 330 Ω → PC817/4N35 pin 1, pin 9 (GND) → pin 2. Verify remote-socket polarity with a multimeter before connecting the Canon AE Motor Drive FN.
+
+### Usage
+
+```bash
+# Dark-shroud (default): Bulb, display-timed exposure. Direct framebuffer output.
+python3 software/sequencer/sequencer.py --backend rpi --frames-dir output/frames \
+    --mode dark-shroud --time-scale 1.0 --log output/run_rpi.json
+
+# Same hardware through the documented gpio alias, fullscreen pygame instead of fbdev
+python3 software/sequencer/sequencer.py --backend gpio --display-driver pygame \
+    --frames-dir output/frames --mode shutter-timed --time-scale 1.0
+
+# Different GPIO, or an optocoupler LED that is asserted by a low level
+python3 software/sequencer/sequencer.py --backend rpi --gpio-pin 17 --gpio-active-low \
+    --fb-device /dev/fb0 --frames-dir output/frames --time-scale 1.0
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| --gpio-pin | 17 | BCM pin of the optocoupler LED (physical pin 11) |
+| --gpio-active-low | off | assert the LED by driving the pin low |
+| --display-driver | fbdev | fbdev writes /dev/fb0 directly; pygame opens a fullscreen SDL2 window |
+| --fb-device | /dev/fb0 | framebuffer device used by fbdev |
+
+The fbdev driver reads resolution and bit depth from /sys/class/graphics/fb0, supports 32-bit BGRA/XRGB and 16-bit RGB565, hides the console cursor and blanking, and restores them on exit. Images must be exactly the framebuffer size; they are never scaled. display_black() writes true #000000.
+
+On real hardware use --time-scale 1.0 so mirror-settle, exposure and advance waits are real time. The default 0 skips those waits (useful for dry runs) but the shutter pulse itself is always real time.
+
+If the run is aborted with Ctrl+C (SIGINT) or SIGTERM, the sequencer blanks the OLED and releases the shutter contact so the camera is not left in Bulb. The same cleanup runs on errors and normal exit.
+
+Access to /dev/fb0 and GPIO usually requires the video and gpio groups (sudo usermod -aG video,gpio $USER, then log in again).

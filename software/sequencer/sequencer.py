@@ -31,14 +31,13 @@ Backends
 DryRunBackend (default)
     Prints and logs every action; touches no hardware. Safe anywhere.
 
-GpioBackend (stub)
-    Planned Raspberry Pi / ESP32 GPIO backend. Intended pin assignment
-    (BCM numbering, to be confirmed on the prototype):
-        GPIO 17 -> optocoupler LED (shutter trigger), active high
-        GPIO 27 -> optional advance / end-of-roll sense input
-        GPIO 22 -> status LED
-    Display output to the OLED grid is handled separately (SPI/I2C/HDMI).
-    Not implemented yet: selecting it exits with an error.
+RPiBackend (--backend rpi, alias --backend gpio)
+    Raspberry Pi hardware backend: fullscreen 1:1 HDMI output to the
+    Waveshare 5.5inch HDMI AMOLED (fbdev or pygame) plus a GPIO
+    optocoupler shutter trigger (default BCM 17 / physical pin 11).
+    The AE Motor Drive FN advances the film automatically after the
+    shutter closes, so advance() only records that step.
+    --backend gpio is kept as an alias of --backend rpi.
 
 SerialBackend (stub)
     Planned backend for a microcontroller trigger board connected over USB
@@ -56,6 +55,7 @@ Copyright (c) 2026 Vladimir Rumanko
 from __future__ import annotations
 
 import argparse
+import signal
 import datetime as dt
 import json
 import sys
@@ -138,15 +138,107 @@ class DryRunBackend(Backend):
         self._say("motor drive advances film by one frame")
 
 
-class GpioBackend(Backend):
-    """Stub for direct GPIO control. See module docstring for pin plan."""
+class RPiBackend(Backend):
+    """Raspberry Pi backend: HDMI framebuffer/pygame display + GPIO optocoupler."""
 
-    name = "gpio"
+    name = "rpi"
 
-    def __init__(self, *_, **__):
-        raise NotImplementedError(
-            "GpioBackend is not implemented yet. Use --dry-run. "
-            "Planned: GPIO17 -> optocoupler shutter trigger (see electronics/shutter_trigger.md).")
+    def __init__(self, gpio_pin: int = 17, gpio_active_low: bool = False,
+                 display_driver: str = "fbdev", fb_device: str = "/dev/fb0",
+                 display=None, shutter=None, verbose: bool = True,
+                 display_kwargs: dict | None = None):
+        self.verbose = verbose
+        self.display_obj = display
+        self.shutter_obj = shutter
+        self._closed = False
+        here = Path(__file__).resolve().parent
+        if str(here) not in sys.path:
+            sys.path.insert(0, str(here))
+        from rpi_display import RPiDisplay, DisplayError
+        from rpi_gpio import RPiGPIOShutter, GPIOError
+        try:
+            if self.display_obj is None:
+                self.display_obj = RPiDisplay(display_driver, fb_device, **(display_kwargs or {}))
+            if self.shutter_obj is None:
+                self.shutter_obj = RPiGPIOShutter(pin=gpio_pin, active_low=gpio_active_low)
+        except (DisplayError, GPIOError) as exc:
+            self.close()
+            raise RuntimeError(str(exc)) from exc
+        except Exception:
+            self.close()
+            raise
+
+    def _say(self, msg: str) -> None:
+        if self.verbose:
+            print(f"    [rpi] {msg}")
+
+    def setup(self) -> None:
+        self.display_black()
+        self.shutter_close()
+
+    def display(self, frame_index: int, image: Path | None) -> None:
+        if image is None:
+            raise RuntimeError("--backend rpi needs --frames-dir with rendered PNG frames")
+        self.display_obj.display_frame(image)
+        self._say(f"display frame {frame_index} from {image}")
+
+    def display_frame(self, image: Path) -> None:
+        self.display_obj.display_frame(image)
+
+    def display_black(self) -> None:
+        if self.display_obj is not None:
+            self.display_obj.display_black()
+
+    def shutter(self, pulse_ms: int, hold: bool = False) -> None:
+        if hold:
+            self.shutter_open()
+            try:
+                if pulse_ms > 0:
+                    time.sleep(pulse_ms / 1000.0)
+            finally:
+                self.shutter_close()
+        else:
+            self.shutter_trigger(pulse_ms)
+
+    def shutter_open(self) -> None:
+        self.shutter_obj.shutter_open()
+
+    def shutter_close(self) -> None:
+        if self.shutter_obj is not None:
+            self.shutter_obj.shutter_close()
+
+    def shutter_trigger(self, pulse_ms: int) -> None:
+        self.shutter_obj.shutter_trigger(pulse_ms)
+
+    def advance(self) -> None:
+        self.advance_film()
+
+    def advance_film(self) -> None:
+        self._say("motor drive advances film by one frame (automatic after shutter closes)")
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self.shutter_close()
+        except Exception:
+            pass
+        try:
+            if self.display_obj is not None:
+                self.display_obj.display_black()
+                self.display_obj.close()
+        except Exception:
+            pass
+        try:
+            if self.shutter_obj is not None:
+                self.shutter_obj.close()
+        except Exception:
+            pass
+
+
+# Documented alias: --backend gpio selects the Raspberry Pi backend.
+GpioBackend = RPiBackend
 
 
 class SerialBackend(Backend):
@@ -160,7 +252,7 @@ class SerialBackend(Backend):
             "Planned protocol: DISP/SHUT/ADV? lines over USB serial.")
 
 
-BACKENDS = {"dry-run": DryRunBackend, "gpio": GpioBackend, "serial": SerialBackend}
+BACKENDS = {"dry-run": DryRunBackend, "rpi": RPiBackend, "gpio": RPiBackend, "serial": SerialBackend}
 
 
 class Sequencer:
@@ -303,7 +395,15 @@ def parse_args(argv=None):
                    help="dark-shroud: wait after shutter opens for mirror-slap vibration to decay")
     p.add_argument("--post-blank-ms", type=int, default=100,
                    help="dark-shroud: safety margin with display black before shutter closes")
-    p.add_argument("--backend", choices=sorted(BACKENDS), default="dry-run", help="hardware backend")
+    p.add_argument("--backend", choices=sorted(BACKENDS), default="dry-run",
+                   help="hardware backend; 'gpio' is an alias of 'rpi'")
+    p.add_argument("--gpio-pin", type=int, default=17,
+                   help="BCM GPIO pin driving the optocoupler LED (default 17 = physical pin 11)")
+    p.add_argument("--gpio-active-low", action="store_true",
+                   help="assert the optocoupler LED by driving the GPIO low")
+    p.add_argument("--display-driver", choices=["fbdev", "pygame"], default="fbdev",
+                   help="rpi display driver: direct framebuffer or fullscreen pygame")
+    p.add_argument("--fb-device", default="/dev/fb0", help="framebuffer device for --display-driver fbdev")
     p.add_argument("--dry-run", action="store_true", help="force the dry-run backend (default behaviour)")
     p.add_argument("--settle-ms", type=int, default=300, help="delay after display before exposure")
     p.add_argument("--shutter-pulse-ms", type=int, default=100, help="shutter contact closure time")
@@ -356,15 +456,40 @@ def main(argv=None) -> int:
         return 3
 
     try:
-        backend = BACKENDS[args.backend]()
+        if args.backend in ("rpi", "gpio"):
+            backend = RPiBackend(
+                gpio_pin=args.gpio_pin,
+                gpio_active_low=args.gpio_active_low,
+                display_driver=args.display_driver,
+                fb_device=args.fb_device,
+                verbose=not args.quiet,
+                display_kwargs=getattr(args, "display_kwargs", None),
+                display=getattr(args, "display", None),
+                shutter=getattr(args, "shutter", None),
+            )
+            if args.backend == "gpio":
+                backend.name = "gpio"
+        else:
+            backend = BACKENDS[args.backend]()
     except NotImplementedError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 4
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
     started = utc_now()
     seq = Sequencer(backend, args, frames)
     status = "ERROR"
     error = None
+    previous_term = signal.getsignal(signal.SIGTERM)
+    previous_int = signal.getsignal(signal.SIGINT)
+
+    def _abort(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+
+    signal.signal(signal.SIGTERM, _abort)
+    signal.signal(signal.SIGINT, _abort)
     try:
         status = seq.run()
     except KeyboardInterrupt:
@@ -374,12 +499,16 @@ def main(argv=None) -> int:
         status = "ERROR"
         error = f"{type(exc).__name__}: {exc}"
     finally:
-        if getattr(seq, "shutter_held", False):
+        signal.signal(signal.SIGTERM, previous_term)
+        signal.signal(signal.SIGINT, previous_int)
+        if status != "COMPLETE" or getattr(seq, "shutter_held", False):
             # Never leave the shutter open (and the display lit) after an abort or error.
             try:
                 backend.display_black()
                 backend.shutter_close()
-                seq.log("SHUTTER_CLOSE", None, note="safety close after abort/error")
+                seq.shutter_held = False
+                if status != "COMPLETE":
+                    seq.log("SHUTTER_CLOSE", None, note="safety close after abort/error")
             except Exception:
                 pass
         backend.close()
