@@ -47,4 +47,7 @@ jobs:
           openscad -o /tmp/light_shroud_collar.stl hardware/cad/light_shroud_collar.scad
           openscad -o /tmp/camera_sled_2020.stl hardware/cad/camera_sled_2020.scad
           openscad -o /tmp/electronics_bracket_2020.stl hardware/cad/electronics_bracket_2020.scad
+          openscad -o /tmp/kinematic_tip_tilt_base.stl -D 'part="base"' hardware/cad/kinematic_tip_tilt_stage.scad
+          openscad -o /tmp/kinematic_tip_tilt_plate.stl -D 'part="tilt"' hardware/cad/kinematic_tip_tilt_stage.scad
+          openscad -o /tmp/lens_shroud_adapter_52mm.stl hardware/cad/lens_shroud_adapter_52mm.scad
           ls -l /tmp/*.stl
