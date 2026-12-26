@@ -78,6 +78,23 @@ Real lenses are not thin; distances are measured from the principal planes, so t
 
 A reduction of about 1:2.86 is close to the reproduction ratios that 90–105 mm macro lenses are designed for, which is why they are the preferred choice for the primary display.
 
+### Locked lens: Canon New FD 100mm f/4 Macro
+
+| Property | Value |
+|---|---|
+| Optical construction | 5 elements in 3 groups |
+| Maximum magnification | native 1:2 (0.5×) without extension tubes |
+| Minimum focus distance | 0.45 m |
+| Filter thread | 52 mm |
+| Aperture | flat-field, edge-to-edge sharpness at f/5.6–f/8 |
+| Working distance | comfortable at the project's ~1:2.86 (m ≈ 0.35×) reduction; thin-lens estimate for f = 100 mm: lens-to-display ≈ 386 mm, total track ≈ 521 mm |
+
+No extension tubes or bellows are required for this reduction. They are optional only for testing magnifications beyond 1:2.
+
+**Alternative:** Canon New FD 50mm f/3.5 Macro, a cheaper and more compact native 1:2 flat-field lens. Its shorter focal length gives a shorter working distance.
+
+**Focusing screens (optional):** Canon Focusing Screen **FN-AD** or **FN-PD** (Laser Matte with a 7 mm etched grid, useful for copy work and squaring the 3:2 frame), or **FN-AC** / **FN-PC** (Overall Laser Matte) for a brighter, unobstructed view.
+
 **Other magnifications (for reference):**
 
 | Lens f | m = 0.5 | m = 0.33 | m = 0.25 | m = 0.2 |
@@ -159,7 +176,8 @@ White pixels on an RGB AMOLED are made of red, green and blue sub-pixels. A lens
 
 ## 6. Vibration and stray light
 
-- Use mirror lock-up where available, and allow the mirror and shutter to settle before and after the exposure.
+- The Canon New F-1 has **no mirror lock-up**. Use the dark-shroud exposure mode (`sequencer.py --mode dark-shroud`, default): the shutter opens in B (Bulb) while the AMOLED shows pure black, the system waits `--mirror-settle-ms` (default 750 ms) for mirror-slap vibration to decay, and only then is the frame displayed. The display returns to black before the shutter closes.
+- On cameras with mirror lock-up, use it, and allow the mirror and shutter to settle before and after the exposure.
 - Trigger electrically through the isolated release; do not touch the camera during exposure.
 - Mount the bench on a heavy, damped base.
 - Use a matte black light baffle/shroud between lens and display, and keep lens surfaces clean.

@@ -9,14 +9,14 @@
 >
 > The notes below are general conventions gathered for orientation; they are **not** a substitute for measurement and the official manual.
 
-## 1. Canon T3 connector (Motor Drive FN / New F-1 remote switch)
+## 1. Canon AE Motor Drive FN (with Canon New F-1): 2.5 mm remote control socket
 
-- Canon used the screw-lock **T3** 3-pin connector for remote switches on several FD-era accessories, including the Motor Drive FN used with the New F-1, and on early EOS film bodies. It was later replaced by N3 (similar pin arrangement, push-in) and E3 (2.5 mm).
-- Three spring-loaded pins in a triangular ("happy face") arrangement; one pin position is keyed/indented.
-- Common convention (looking at the male plug pins): **shutter**, **focus/metering**, and **ground**. Shorting the shutter pin to ground releases the shutter; shorting the focus pin to ground activates metering.
-- For OpenFilmText only the shutter-to-ground closure is needed.
-- The T3 plug is proprietary; the practical approach is to buy an inexpensive compatible remote switch cable and adapt its wires.
-- Verify on the Motor Drive FN: whether the remote terminal is active only when the drive is switched on, and the voltage/polarity.
+- The **Canon AE Motor Drive FN** uses a **2.5 mm sub-miniature remote control socket**, **not** the Canon T3 connector. (The T3 connector was introduced on later bodies such as the T70, T90 and EOS.)
+- Use a standard **2.5 mm remote plug/cable**. Wire its release contacts through the galvanically isolated optocoupler (PC817 / LTV-817) or a reed relay; see [shutter_trigger.md](shutter_trigger.md).
+- A 2.5 mm plug may be TS (tip/sleeve) or TRS (tip/ring/sleeve). Identify which contacts release the shutter by measurement and by a careful manual short with the camera unloaded; do not assume a pin assignment.
+- **Measure the open-circuit voltage and polarity with a multimeter before wiring.**
+- Check whether the socket is active only when the drive is switched on, and use single-frame mode.
+- For the dark-shroud exposure mode the contact must be **held closed** while the camera is in **B (Bulb)**, and opened to end the exposure (see [motor_advance.md](motor_advance.md)).
 
 ## 2. Nikon remote terminals
 
@@ -27,7 +27,7 @@
   - Some Nikon accessories use a **two-pin** or threaded cable release; mechanical cable releases fit the shutter button thread on many Nikon bodies and can be used for manual tests.
 - Because Nikon pinouts vary, measure voltage and identify the release contacts by testing with a manual short before connecting an optocoupler.
 
-## 3. 2.5 mm TRS shutter release (Canon E3 type and generic)
+## 3. 2.5 mm shutter release plugs (Canon AE Motor Drive FN, Canon E3 type and generic)
 
 Many cameras and inexpensive remote releases use a **2.5 mm stereo (TRS)** jack:
 

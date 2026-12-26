@@ -86,7 +86,7 @@ Goal: film plane and display plane parallel.
 
 ## 8. Vibration damping
 
-1. Use mirror lock-up if the camera supports it.
+1. The Canon New F-1 has no mirror lock-up. Use the dark-shroud exposure mode (`--mode dark-shroud`): the shutter opens in B (Bulb) with the display black, and `--mirror-settle-ms` lets mirror-slap vibration decay before the frame is shown. The shroud must be light-tight for this to work. On cameras with mirror lock-up, use it.
 2. Use the electrically isolated remote trigger; never touch the camera during exposure.
 3. Add a settle delay after displaying a frame and after any mechanical movement (sequencer `--settle-ms`).
 4. Keep motor drive operation from transmitting vibration into the next exposure: wait for advance to finish plus a dwell (`--advance-dwell-ms`).

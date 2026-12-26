@@ -28,8 +28,8 @@ flowchart LR
 
     subgraph Bench["Optical bench (2020 aluminium extrusion)"]
         G["Waveshare 5.5 inch HDMI AMOLED<br/>1920×1080, centred 1620×1080 3:2 area<br/>(fallback: tiled SPI PMOLED grid)"]
-        L["Macro / process lens<br/>90–105 mm (up to 150 mm)"]
-        C["Motorized 35 mm camera<br/>e.g. Canon New F-1 + Motor Drive FN"]
+        L["Canon New FD 100mm f/4 Macro"]
+        C["Canon New F-1<br/>+ AE Motor Drive FN"]
         G -- "light" --> L -- "reduced image" --> C
     end
 
@@ -53,7 +53,7 @@ ASCII view of the optical path:
   │  │                     │  │                       │   35 mm SLR body     │
   │  │   1620×1080 px      │  │   )))   ┌───────┐ (((  │   ┌──────────────┐   │
   │  │   3:2 active area   │  │ ──────► │ macro │ ───► │   │ 24×36 mm     │   │
-  │  │   ~103.0×68.7 mm    │  │         │90-105│      │   │ film frame   │   │
+  │  │   ~103.0×68.7 mm    │  │         │FD 100│      │   │ film frame   │   │
   │  │                     │  │         │  mm  │      │   └──────────────┘   │
   └──┴─────────────────────┴──┘         └───────┘      │  + motor drive     │
    ▐ = black pillarbox (150 px each side)              └──────────────────────┘
@@ -67,13 +67,13 @@ ASCII view of the optical path:
 
 | Subsystem | Recommendation | Notes |
 |---|---|---|
-| Camera | **Canon New F-1 + Motor Drive FN** (or similar 35 mm SLR with electronic release) | Robust mechanical body, motorized advance, remote release through the motor drive. Alternatives: Nikon F3 + MD-4, Nikon FM2/FE2 + MD-12, Olympus OM-2/OM-4 + Motor Drive 2. See [docs/camera_compatibility.md](docs/camera_compatibility.md). |
-| Lens | **90–105 mm macro** (or 90–150 mm macro / process/enlarger lens) | The ~1:2.86 reduction of the AMOLED crop is in the sweet spot of 90–105 mm macro lenses. Flat-field designs intended for close reproduction give better corner sharpness. Use a bellows or extension if the lens is not a true macro. |
+| Camera | **Canon New F-1 + AE Motor Drive FN** (locked choice) | Robust professional body, motorized advance, remote release through the drive's **2.5 mm sub-miniature remote socket** (not Canon T3). **No mirror lock-up**; mirror slap is avoided with the dark-shroud Bulb/display-timed exposure mode. Alternatives: Nikon F3 + MD-4, Nikon FM2/FE2 + MD-12, Olympus OM-2/OM-4 + Motor Drive 2. See [docs/camera_compatibility.md](docs/camera_compatibility.md). |
+| Lens | **Canon New FD 100mm f/4 Macro** (locked choice) | 5 elements in 3 groups, native 1:2 without extension tubes, 0.45 m minimum focus, 52 mm filter thread, flat-field sharpness at f/5.6–f/8, comfortable working distance at ~1:2.86 (m ≈ 0.35×). Alternative: Canon New FD 50mm f/3.5 Macro. |
 | Display (primary) | **Waveshare 5.5" HDMI AMOLED (SKU 16103)** | 1920 × 1080 RGB AMOLED, ~400 PPI (~0.0635 mm pixel pitch), active area 121.8 × 68.7 mm (16:9). Centred 3:2 crop **1620 × 1080 px** (~103.0 × 68.7 mm). HDMI, driver-free on Raspberry Pi; 5 V via Micro-USB. Self-emissive, true black, no tile seams. **Mounting screws must not exceed M2.5 × 4 mm.** Glossy glass cover needs a matte-black shroud. |
 | Display (fallback) | Tiled monochrome SPI PMOLED grid (e.g. SSD1322 / SH1122, 2×3) | Low-density or ESP32-only alternative; supported by the software preset `spi-2x3`. Modules must be mounted coplanar with minimal gaps. |
 | Controller | **Raspberry Pi** (rendering, HDMI output + sequencing); **ESP32** optional | The Pi renders frames and drives the AMOLED over HDMI; an ESP32 may act as an optional shutter-trigger co-controller or drive the SPI fallback. |
 | Bench | **2020 aluminium extrusion optical bench** | Two parallel 2020 rails with cross members, sliding camera sled and adjustable OLED carrier. |
-| Interface | **Optocoupler (PC817 / LTV-817) or reed relay** shutter trigger | Galvanic isolation between controller and vintage camera electronics. See [electronics/shutter_trigger.md](electronics/shutter_trigger.md). |
+| Interface | **Optocoupler (PC817 / LTV-817) or reed relay** shutter trigger to a **2.5 mm remote plug** | Galvanic isolation between controller and vintage camera electronics. Measure open-circuit voltage and polarity with a multimeter before wiring. See [electronics/shutter_trigger.md](electronics/shutter_trigger.md). |
 
 A sample parts list with rough cost estimates is in [hardware/BOM.csv](hardware/BOM.csv).
 
@@ -87,6 +87,7 @@ A sample parts list with rough cost estimates is in [hardware/BOM.csv](hardware/
 - **Film:** high-resolution B&W stocks such as Adox CMS 20 II (datasheet: 800 lp/mm at 1000:1 contrast), Ilford Pan F Plus 50 and Ilford Delta 100.
 - **Aperture:** typically f/5.6–f/8, balancing diffraction against residual aberrations and field curvature.
 - **Alignment:** film plane and display plane must be parallel; otherwise one side of the frame goes out of focus.
+- **Vibration:** the Canon New F-1 has no mirror lock-up. In the default **dark-shroud** mode the shutter is opened in B (Bulb) while the AMOLED is pure black, mirror vibration is allowed to decay, and the exposure is timed by how long the frame is displayed.
 - **Glossy cover glass:** the AMOLED has a glossy toughened-glass cover. Use a matte-black shroud/baffle and eliminate off-axis stray light so that reflections of the lens, camera or surroundings do not reduce contrast.
 - **Text colour:** render pure white `(255,255,255)` or pure green `(0,255,0)` on true black. Pure green is worth testing on panchromatic B&W film because a single colour reduces the effect of lens chromatic aberration.
 - **Theoretical capacity** of the 1620 × 1080 crop, before margins, header and footer: ~18,200 characters at 8 × 12 px cells, ~36,400 at 6 × 8 px, ~12,500 at 10 × 14 px. Whether these are loupe-readable on film must be tested.
@@ -99,7 +100,7 @@ Details: [docs/optical_setup.md](docs/optical_setup.md) and [docs/density_testin
 2. **Render frames.** `render_frame.py` paginates the text into one image per film frame, laid out for the display (by default a 1920 × 1080 HDMI frame with the centred 1620 × 1080 active area), with a frame-number header, optional short SHA-256 checksum footer and corner alignment fiducials.
 3. **Calibrate.** Photograph the calibration chart (`generate_test_chart.py`) and test frames; check focus across the whole frame, exposure and legibility with a loupe or scanner.
 4. **Load film.** Load a fresh roll in darkness as usual; note film stock, developer and date in the archive log.
-5. **Expose.** The sequencer displays each frame on the AMOLED, waits for the display and mechanics to settle, triggers the shutter through the optocoupler, waits for the exposure to finish, and advances the film with the motor drive.
+5. **Expose.** In the default dark-shroud mode the sequencer blanks the AMOLED, opens the shutter in B (Bulb) through the optocoupler, waits for mirror vibration to settle, shows the frame for the chosen exposure time, blanks the display again, closes the shutter, and the AE Motor Drive FN advances the film. `--mode shutter-timed` keeps the older sequence where the camera's shutter speed controls the exposure.
 6. **Process.** Develop the film according to the stock's instructions (CMS 20 II requires its dedicated developer for full resolution).
 7. **Verify.** Inspect frames with a loupe or high-resolution scan; check frame numbers and checksums; record results.
 8. **Store.** Cut, sleeve and store negatives in archival conditions (cool, dry, dark), with a written index.
@@ -131,9 +132,13 @@ python3 software/calibration/generate_test_chart.py --output output/calibration_
 python3 software/calibration/generate_test_chart.py --output output/calibration_chart_green.png --color green
 
 # 3. Run the exposure sequencer without hardware (dry run, default)
+#    Default mode is dark-shroud (Bulb, display-timed exposure)
 python3 software/sequencer/sequencer.py --frames-dir output/frames --dry-run \
-    --settle-ms 300 --shutter-pulse-ms 100 --exposure-ms 1000 \
-    --advance-dwell-ms 500 --max-frames 36 --log output/run.json
+    --mode dark-shroud --mirror-settle-ms 750 --exposure-ms 1000 --post-blank-ms 100 \
+    --advance-dwell-ms 1000 --max-frames 36 --log output/run.json
+
+#    Alternative: camera shutter speed controls the exposure
+python3 software/sequencer/sequencer.py --frames-dir output/frames --dry-run --mode shutter-timed
 ```
 
 All tools support `--help`.
@@ -191,7 +196,7 @@ Contributions are welcome: optical test results, camera compatibility reports, C
 ## Next prototype steps
 
 1. Build the 2020 extrusion bench and camera sled; verify squareness and rigidity.
-2. Mount the Waveshare 5.5" HDMI AMOLED (M2.5 screws, **max 4 mm long**) and a 90–105 mm macro lens; display the calibration chart fullscreen and find best focus and aperture.
+2. Mount the Waveshare 5.5" HDMI AMOLED (M2.5 screws, **max 4 mm long**) and the Canon New FD 100mm f/4 Macro; display the calibration chart fullscreen and find best focus and aperture.
 3. Test coplanar alignment with the mirror method; measure corner-to-corner sharpness.
 4. Build and test the optocoupler trigger on the bench with a multimeter before connecting the camera.
 5. Align the panel parallel to the film plane, fit the matte-black shroud, render test frames (white and green); expose a first test roll.

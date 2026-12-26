@@ -9,7 +9,7 @@ Phased plan from a bare bench to a validated archival writer. Exit criteria are 
 - Build the 2020 extrusion bench with camera sled and a simple display holder.
 - Mount the Waveshare 5.5" HDMI AMOLED using its M2.5 holes. **Screws must not exceed M2.5 × 4 mm**, or they will damage the panel.
 - Connect the panel to a Raspberry Pi over HDMI and power it with 5 V via Micro-USB. The panel reports portrait 1080 × 1920 in its EDID by default; configure the Pi for landscape 1920 × 1080 and verify 1:1 pixel mapping with a fullscreen test image.
-- Mount a 90–105 mm macro lens; set the reduction to about 1:2.86 (m ≈ 0.35) so the centred 1620 × 1080 (3:2) area fills the 36 × 24 mm frame.
+- Mount the Canon New FD 100mm f/4 Macro; set the reduction to about 1:2.86 (m ≈ 0.35) so the centred 1620 × 1080 (3:2) area fills the 36 × 24 mm frame.
 - Generate the calibration chart (`software/calibration/generate_test_chart.py`, default 1920 × 1080) and display it fullscreen.
 - Find best focus and aperture; bracket exposure.
 - Expose a short test roll on one or two films.

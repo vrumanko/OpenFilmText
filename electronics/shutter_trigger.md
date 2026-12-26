@@ -93,13 +93,20 @@ The **current transfer ratio (CTR)** of PC817 is typically 50–600 % depending 
 - Choose a relay with a coil voltage you can supply (e.g. 5 V). Do not power relay coils from a GPIO.
 - Reed relays have low contact ratings but shutter release currents are tiny.
 
-## 6. Pulse timing
+## 6. Connection to the Canon AE Motor Drive FN
 
-- Cameras typically need the release contacts closed for a short time, similar to a button press: start with **50–150 ms** (sequencer `--shutter-pulse-ms`, default 100 ms).
-- In bulb mode, the contacts must stay closed for the whole exposure; the sequencer can hold the trigger for `--exposure-ms` when `--bulb` is selected.
+- The AE Motor Drive FN remote control socket is a **2.5 mm sub-miniature socket** (not Canon T3). Use a standard 2.5 mm remote plug/cable and connect its release contacts to the isolated output of the optocoupler or reed relay.
+- Measure open-circuit voltage and polarity with a multimeter before wiring, and identify the release contacts.
+
+## 7. Pulse timing and Bulb hold
+
+- **Momentary pulse (`--mode shutter-timed`):** cameras typically need the release contacts closed for a short time, similar to a button press: start with **50–150 ms** (sequencer `--shutter-pulse-ms`, default 100 ms). The camera's shutter speed controls the exposure.
+- **Bulb hold (`--mode dark-shroud`, default):** with the Canon New F-1 set to **B (Bulb)**, the contacts must stay closed from `SHUTTER_OPEN` until `SHUTTER_CLOSE`. The backend asserts the contact with `shutter_open()` and releases it with `shutter_close()`. The exposure itself is timed by how long the AMOLED shows the frame (`--exposure-ms`), plus `--mirror-settle-ms` before and `--post-blank-ms` after. B works even without the body battery (hybrid shutter).
+- In shutter-timed mode, `--bulb` holds the trigger for `--exposure-ms`.
+- Make sure the optocoupler LED or relay can stay energised for the whole Bulb period (several seconds) without overheating; the currents involved are small.
 - Debounce is not needed; the controller generates a clean pulse.
 
-## 7. Test procedure
+## 8. Test procedure
 
 1. Build the circuit on a breadboard **without** the camera.
 2. Drive the GPIO and measure continuity/resistance across the optocoupler output with a multimeter in diode/resistance mode, or use an LED + resistor as a dummy load.

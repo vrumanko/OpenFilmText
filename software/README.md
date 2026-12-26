@@ -79,24 +79,52 @@ The renderer prints the preset, colour, font used, tile capacities and the numbe
 ## Sequencer
 
 ```bash
+# Dark-shroud mode (default): Bulb, display-timed exposure for Canon New F-1 + AE Motor Drive FN
 python3 software/sequencer/sequencer.py --frames-dir output/frames --dry-run \
-    --settle-ms 300 --shutter-pulse-ms 100 --exposure-ms 1000 \
-    --advance-dwell-ms 500 --max-frames 36 --log output/run.json
+    --mode dark-shroud --mirror-settle-ms 750 --exposure-ms 1000 --post-blank-ms 100 \
+    --advance-dwell-ms 1000 --max-frames 36 --log output/run.json
+
+# Shutter-timed mode: the camera's own shutter speed controls the exposure
+python3 software/sequencer/sequencer.py --frames-dir output/frames --dry-run \
+    --mode shutter-timed --settle-ms 300 --shutter-pulse-ms 100 --exposure-ms 1000 \
+    --advance-dwell-ms 1000 --max-frames 36 --log output/run_shutter.json
 ```
 
-State machine:
+### `--mode dark-shroud` (default)
+
+The Canon New F-1 has no mirror lock-up. In a light-tight matte-black shroud, pure black `(0,0,0)` on the AMOLED emits no light, so the mirror and shutter can move without exposing the film. The camera is set to **B (Bulb)** and the release contact is held closed for the whole Bulb period.
+
+```
+IDLE -> LOAD_FRAME -> DISPLAY_BLACK -> SHUTTER_OPEN -> MIRROR_SETTLE -> DISPLAY_FRAME
+     -> DISPLAY_BLACK -> SHUTTER_CLOSE -> ADVANCE -> (next frame or COMPLETE)
+```
+
+1. `DISPLAY_BLACK`: show pure black on the AMOLED.
+2. `SHUTTER_OPEN`: assert the release; the mirror flips up and the shutter opens in darkness.
+3. `MIRROR_SETTLE`: wait `--mirror-settle-ms` (default 750) for mirror-slap vibration to decay.
+4. `DISPLAY_FRAME`: show the rendered frame for `--exposure-ms` (default 1000), the software-timed exposure.
+5. `DISPLAY_BLACK`: return to pure black and wait `--post-blank-ms` (default 100).
+6. `SHUTTER_CLOSE`: release the contact; the shutter closes in darkness and the AE Motor Drive FN advances the film.
+7. `ADVANCE`: wait `--advance-dwell-ms` (default 1000).
+
+### `--mode shutter-timed`
+
+The frame is displayed first and the camera's shutter speed controls the exposure.
 
 ```
 IDLE -> LOAD_FRAME -> DISPLAY -> SETTLE -> EXPOSE -> ADVANCE -> (next frame or COMPLETE)
 ```
 
+### Common options
+
 - Default backend is `dry-run` (`DryRunBackend`), which performs no hardware access. `--backend gpio` and `--backend serial` select documented stubs (`GpioBackend`, `SerialBackend`) that currently exit with an error explaining the planned implementation.
+- Backend interface: `display(index, image)`, `display_black()`, `shutter(pulse_ms, hold)`, `shutter_open()`, `shutter_close()`, `advance()`. `DryRunBackend` logs every phase.
 - Without `--frames-dir`, use `--count N` to simulate N frames.
 - End-of-roll protection: if frames + `--leader-frames` exceed `--max-frames` (default 36), the sequencer refuses to start (exit code 3).
-- `--bulb` holds the shutter contact closed for `--exposure-ms` instead of pulsing it.
+- `--bulb` (shutter-timed only) holds the shutter contact closed for `--exposure-ms` instead of pulsing it. Combining it with dark-shroud is rejected (exit code 2).
 - `--advance-last` advances after the final frame as well.
 - By default dry runs do not sleep; set `--time-scale 1.0` for real-time waits.
-- `--log` writes a JSON run log with timestamps (UTC), states, settings and counters.
+- `--log` writes a JSON run log with timestamps (UTC), mode, states, settings and counters. If a run is aborted while the shutter is held open, the sequencer blanks the display and closes the shutter.
 
 Exit codes: 0 success, 1 runtime error, 2 invalid arguments/input, 3 roll capacity exceeded, 4 backend not implemented.
 
