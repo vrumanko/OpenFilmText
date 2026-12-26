@@ -4,7 +4,23 @@
 
 OpenFilmText is an air-gapped, human-readable archival *writer*. It photographs high-contrast monospaced text, rendered on a high-resolution display, onto standard 35 mm black-and-white kinofilm. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**: a single 1920 × 1080 panel whose centred 1620 × 1080 (3:2) area is imaged onto the film **without tile seams**. Each 24 × 36 mm frame is meant to hold several thousand characters, with a long-term target of **more than 10,000 loupe-readable characters per frame**.
 
-Unlike magnetic, optical or flash media, a developed silver-gelatin negative can be read with nothing more than light and magnification, and properly processed and stored B&W film is commonly rated for centuries. OpenFilmText explores a low-cost, fully documented, open-hardware way to *write* such archives.
+Unlike magnetic, optical or flash media, a developed silver-gelatin negative can be read with nothing more than light and magnification. OpenFilmText explores a low-cost, fully documented, open-hardware way to *write* such archives.
+
+### Expected archival lifespan and standards
+
+Processed black-and-white silver-gelatin film is rated by **Life Expectancy (LE)** under **ISO 18901:2010** (minimum years of retrievable information when properly fixed, washed to low residual thiosulfate, and stored at 21 °C / 50 % RH):
+
+- **Up to 500 years (`LE-500`) — polyester (PET) base** (e.g. **Adox CMS 20 II**, 100 µm PET base): maximum ISO 18901 rating applies only to polyester-base film, stored at ≤ 21 °C and ≤ 50 % RH.
+- **Up to 100 years (`LE-100`) — cellulose-ester (acetate) base** (e.g. **Ilford Pan F Plus 50**, **Ilford Delta 100**): maximum ISO 18901 rating for cellulose-ester film; cooler/cold storage (≤ 2–7 °C at 30–50 % RH) is recommended for extended life to slow vinegar syndrome.
+
+Applicable archival standards:
+
+- **ISO 18901:2010** — *Imaging materials — Processed silver-gelatin-type black-and-white films — Specifications for stability* (LE-10 / LE-100 / LE-500 ratings, residual thiosulfate limits).
+- **ISO 18911:2010** — *Imaging materials — Processed safety photographic films — Storage practices* (temperature, relative humidity, handling, and inspection).
+- **ISO 18902** — *Imaging materials — Processed imaging materials — Albums, framing and storage materials* (photo-safe enclosure requirements: polyester, polypropylene, or polyethylene; no PVC or glassine).
+- **ISO 18916:2025** — *Imaging materials — Processed imaging materials — Photographic activity test (PAT) for enclosure materials*.
+
+Processing recipes, archival washing sequences, and storage details are documented in [docs/film_processing.md](docs/film_processing.md).
 
 > **Project status: early design / pre-prototype.** No density target has been validated on film yet. All density figures in this repository are calculated estimates and test targets, not measured results. See [docs/prototype_roadmap.md](docs/prototype_roadmap.md).
 
