@@ -1,0 +1,41 @@
+item,category,part_description,qty,est_unit_cost_eur,spec_notes,example_source
+OFT-001,Bench,2020 aluminium extrusion rail 1000 mm (black anodized),2,9.00,"ROUGH ESTIMATE. Straight V-slot or T-slot 2020 profile; check straightness with a ruler",Aluminium profile supplier / generic
+OFT-002,Bench,2020 aluminium extrusion cross member 300 mm,3,3.50,"ROUGH ESTIMATE. Keeps the two rails parallel and square",Aluminium profile supplier / generic
+OFT-003,Bench,2020 corner bracket with screws (inside or cast angle),12,1.20,"ROUGH ESTIMATE. For joining cross members to rails",Generic
+OFT-004,Bench,M5 T-nut for 2020 profile (drop-in or slide-in),60,0.15,"ROUGH ESTIMATE. Spring ball drop-in T-nuts are convenient",Generic
+OFT-005,Bench,M5x8 / M5x10 button head screws,60,0.08,"ROUGH ESTIMATE. Match T-nuts",Generic
+OFT-006,Bench,Vibration damping feet (rubber/sorbothane) or heavy base plate,4,3.00,"ROUGH ESTIMATE. Bench should sit on a heavy stable table",Generic
+OFT-007,Camera mount,Macro focusing rail (Arca-style or screw-driven),1,35.00,"ROUGH ESTIMATE. Fine adjustment of camera/lens position along optical axis",Photo accessory supplier
+OFT-008,Camera mount,Camera sled plate for 2020 rails with 1/4"-20 screw,1,15.00,"ROUGH ESTIMATE. Sliding plate lockable with T-nuts or clamps",DIY / 3D printed
+OFT-009,Camera mount,Arca-Swiss compatible quick-release clamp and plate,1,20.00,"ROUGH ESTIMATE. Optional; repeatable camera removal",Photo accessory supplier
+OFT-010,Camera,Canon New F-1 body (used),1,350.00,"ROUGH ESTIMATE. Used market price varies widely with condition",Used camera dealer
+OFT-011,Camera,Canon Motor Drive FN (used),1,150.00,"ROUGH ESTIMATE. Provides motorized advance and remote terminal",Used camera dealer
+OFT-012,Optics,90-150 mm macro lens (e.g. 100 mm f/2.8 macro) or process lens,1,250.00,"ROUGH ESTIMATE. Flat-field performance at reduction is important",Used lens dealer
+OFT-013,Optics,Bellows or extension tubes (if lens is not true macro / process lens),1,60.00,"ROUGH ESTIMATE. Needed to reach required magnification with some lenses",Photo accessory supplier
+OFT-014,Optics,Lens-to-camera adapter / bellows mount,1,25.00,"ROUGH ESTIMATE. Depends on lens and camera mount",Photo accessory supplier
+OFT-015,Display,High-PPI monochrome OLED module (e.g. SPI/I2C SSD-series or parallel) ,6,18.00,"ROUGH ESTIMATE. For 2x3 grid; choose highest practical pixel density; record controller and resolution",Electronics distributor
+OFT-016,Display,OLED carrier plate (aluminium 3-5 mm) machined or flat plate,1,20.00,"ROUGH ESTIMATE. Must be flat; modules mounted coplanar",DIY / machine shop
+OFT-017,Display,M3 fine-thread adjustment screws and springs for 3-point kinematic mount,3,2.50,"ROUGH ESTIMATE. Tip/tilt adjustment",Generic
+OFT-018,Display,Ribbon cables / jumper wires for OLED modules,6,2.00,"ROUGH ESTIMATE. Keep cable routing away from optical path",Generic
+OFT-019,Controller,Raspberry Pi 4 or 5 (or Raspberry Pi Zero 2 W),1,65.00,"ROUGH ESTIMATE. Rendering and sequencing",Electronics distributor
+OFT-020,Controller,ESP32 development board (alternative or display/trigger co-controller),1,8.00,"ROUGH ESTIMATE. Optional",Electronics distributor
+OFT-021,Controller,microSD card 32 GB,1,8.00,"ROUGH ESTIMATE. Offline storage of text and frames",Generic
+OFT-022,Controller,Power supply for Raspberry Pi (official USB-C PSU),1,12.00,"ROUGH ESTIMATE.",Electronics distributor
+OFT-023,Trigger,PC817 or LTV-817 optocoupler,2,0.30,"ROUGH ESTIMATE. Galvanic isolation of shutter release; one spare",Electronics distributor
+OFT-024,Trigger,Resistor 330 ohm 1/4 W (LED side current limiting for 3.3 V GPIO),5,0.05,"ROUGH ESTIMATE. Size for ~5-10 mA LED current",Electronics distributor
+OFT-025,Trigger,Reed relay (alternative to optocoupler) 3.3 V / 5 V coil,1,3.00,"ROUGH ESTIMATE. Use if camera requires a true dry contact or unknown polarity",Electronics distributor
+OFT-026,Trigger,Flyback diode 1N4148 (for relay coil),2,0.05,"ROUGH ESTIMATE. Only needed with relay",Electronics distributor
+OFT-027,Trigger,Prototype PCB / breadboard and screw terminals,1,5.00,"ROUGH ESTIMATE.",Generic
+OFT-028,Trigger,Camera remote release cable with matching connector (e.g. Canon T3-type for Motor Drive FN),1,20.00,"ROUGH ESTIMATE. Cut/adapt an inexpensive remote cable rather than sourcing rare connectors",Used camera accessory
+OFT-029,Trigger,Camera motor drive batteries (e.g. AA alkaline or NiMH as specified),12,0.80,"ROUGH ESTIMATE. Motor Drive FN uses AA cells; check manual",Generic
+OFT-030,Light control,Matte black fabric or flocking paper for light shroud,1,12.00,"ROUGH ESTIMATE. Low reflectance lining",Photo / craft supplier
+OFT-031,Light control,Black foam board or 3D printed shroud frame,1,8.00,"ROUGH ESTIMATE.",Craft supplier
+OFT-032,Light control,Black aluminium tape / matte black paint,1,6.00,"ROUGH ESTIMATE. Cover reflective surfaces",Generic
+OFT-033,Alignment,Front-surface mirror (small) for coplanar alignment check,1,15.00,"ROUGH ESTIMATE. Mirror trick for parallel planes",Optics supplier
+OFT-034,Alignment,Machinist square and steel ruler,1,15.00,"ROUGH ESTIMATE. Squaring the bench",Tool supplier
+OFT-035,Inspection,Loupe 8x-10x,1,20.00,"ROUGH ESTIMATE. Legibility evaluation",Photo supplier
+OFT-036,Film,Adox CMS 20 II 35 mm,2,12.00,"ROUGH ESTIMATE. Ultra-high-resolution document film",Film retailer
+OFT-037,Film,Ilford Pan F Plus 50 35 mm,2,9.00,"ROUGH ESTIMATE.",Film retailer
+OFT-038,Film,Ilford Delta 100 35 mm,2,9.00,"ROUGH ESTIMATE.",Film retailer
+OFT-039,Cabling,Cable clips / strain relief ties and adhesive mounts,10,0.30,"ROUGH ESTIMATE. Prevent cable pull and vibration transfer",Generic
+OFT-040,Tools,Hex key set (for M5/M3 screws),1,8.00,"ROUGH ESTIMATE.",Generic

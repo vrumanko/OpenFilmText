@@ -1,0 +1,109 @@
+# Shutter trigger (galvanically isolated)
+
+How to release the camera shutter from the controller without electrically connecting the controller to the camera.
+
+> **Safety first:** before wiring any vintage camera or motor drive, measure the **open-circuit voltage and polarity** of its remote release contacts with a multimeter. See [camera_pinouts.md](camera_pinouts.md). Never connect a GPIO pin directly to a camera terminal.
+
+## 1. Principle
+
+Most electronic remote releases fire the shutter when two contacts are **shorted together** (a switch closure). The controller therefore only needs to provide an isolated switch:
+
+- an **optocoupler** (e.g. PC817, LTV-817): a GPIO drives the internal LED; the phototransistor output closes the camera circuit. Small, cheap, fast, silent.
+- a **reed relay**: a GPIO (usually through a transistor) energizes a coil; the reed contacts close the camera circuit. A true dry contact, works regardless of polarity, slightly slower and needs a flyback diode.
+
+Galvanic isolation means there is **no conductive path** between controller ground/supply and the camera circuit.
+
+## 2. Why galvanic isolation protects vintage camera electronics
+
+- The voltage and polarity present on a camera's remote terminal are often undocumented and differ between models. Some terminals carry a few volts from the camera battery; others may be referenced differently.
+- Connecting grounds of two battery/mains-powered systems can create ground loops or apply unexpected voltages to sensitive, irreplaceable electronics.
+- Vintage cameras may use germanium or early silicon transistors and are difficult to repair; a wiring mistake can destroy them.
+- Isolation also protects the controller (Raspberry Pi / ESP32 GPIO) from the camera's voltage.
+- An optocoupler or reed relay behaves like a push-button: it only closes the circuit, as the original remote switch does.
+
+## 3. Optocoupler circuit
+
+```
+ CONTROLLER SIDE (3.3 V GPIO)                 CAMERA SIDE (isolated)
+                                          remote contact A
+                                                 │
+ GPIO ────[ R_LED ]────┬──|>|──┐                 │ C (collector)
+                       │  LED  │  PC817 /        │
+                       │       │  LTV-817     ┌──┴──┐
+                       │       │              │     │ phototransistor
+ GND  ─────────────────┴───────┘              └──┬──┘
+                                                 │ E (emitter)
+                                                 │
+                                          remote contact B
+
+ No connection between controller GND and camera contacts.
+```
+
+Pinout of PC817 / LTV-817 (DIP-4), typical:
+
+| Pin | Function |
+|---|---|
+| 1 | LED anode |
+| 2 | LED cathode |
+| 3 | Phototransistor emitter |
+| 4 | Phototransistor collector |
+
+Check the datasheet of the exact part; pin numbering is standard for DIP-4 but verify orientation (dot/notch marks pin 1).
+
+### Resistor sizing
+
+The LED forward voltage *V_f* is typically about 1.2 V. For LED current *I_f*:
+
+```
+R_LED = (V_GPIO − V_f) / I_f
+```
+
+| GPIO voltage | Target I_f | Calculated R | Use |
+|---|---|---|---|
+| 3.3 V (Raspberry Pi, ESP32) | 5 mA | (3.3 − 1.2) / 0.005 = 420 Ω | 390–470 Ω |
+| 3.3 V | 10 mA | (3.3 − 1.2) / 0.010 = 210 Ω | 220 Ω |
+| 5 V | 10 mA | (5 − 1.2) / 0.010 = 380 Ω | 390 Ω |
+
+Keep GPIO current within the controller's limits (Raspberry Pi: a few mA per pin is comfortable; stay well below the per-pin maximum). 5 mA is usually enough because the phototransistor only has to sink the small current of the camera's release circuit.
+
+The **current transfer ratio (CTR)** of PC817 is typically 50–600 % depending on rank. At 5 mA LED current, even 50 % CTR allows ~2.5 mA collector current, which is generally sufficient for a shutter release input. If the camera does not trigger, increase LED current moderately or use a higher-CTR optocoupler, after checking polarity.
+
+## 4. Polarity notes
+
+- A phototransistor conducts in **one direction**: collector must be positive relative to emitter.
+- If the camera contact polarity is unknown, measure it: set the multimeter to DC volts, connect black probe to one remote contact and red to the other; if the reading is positive, the red probe is on the positive contact.
+- Connect **collector (pin 4) to the positive contact** and **emitter (pin 3) to the negative/ground contact**.
+- If the terminal is a passive switch input with no defined polarity, or the voltage is AC/unknown, use a **reed relay** instead, or an optocoupler with a bidirectional output (e.g. a PhotoMOS/solid-state relay such as TLP222A, or two phototransistors).
+- If the measured open-circuit voltage is 0 V, the contacts may still be a switch input that is sensed differently; test carefully with a manual short using an insulated wire before connecting electronics.
+
+## 5. Reed relay alternative
+
+```
+ GPIO ──[ 1 kΩ ]── Base
+                   NPN (e.g. 2N2222 / BC547)
+                   Emitter ── GND
+                   Collector ──┬──────────── relay coil ──── +V_coil
+                               │                             
+                              [1N4148 flyback diode across coil, cathode to +V_coil]
+
+ Relay reed contacts ──── camera remote contact A
+                     ──── camera remote contact B   (polarity independent)
+```
+
+- Choose a relay with a coil voltage you can supply (e.g. 5 V). Do not power relay coils from a GPIO.
+- Reed relays have low contact ratings but shutter release currents are tiny.
+
+## 6. Pulse timing
+
+- Cameras typically need the release contacts closed for a short time, similar to a button press: start with **50–150 ms** (sequencer `--shutter-pulse-ms`, default 100 ms).
+- In bulb mode, the contacts must stay closed for the whole exposure; the sequencer can hold the trigger for `--exposure-ms` when `--bulb` is selected.
+- Debounce is not needed; the controller generates a clean pulse.
+
+## 7. Test procedure
+
+1. Build the circuit on a breadboard **without** the camera.
+2. Drive the GPIO and measure continuity/resistance across the optocoupler output with a multimeter in diode/resistance mode, or use an LED + resistor as a dummy load.
+3. Measure the camera remote terminal open-circuit voltage and polarity.
+4. Connect the isolated output to the camera **without film**, with fresh batteries in the camera/motor drive.
+5. Trigger manually from the controller shell and confirm single release and advance.
+6. Only then load film.
