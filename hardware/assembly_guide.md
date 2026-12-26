@@ -51,6 +51,16 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 2. Mount the carrier assembly on the rails at the calculated object distance (see [../docs/optical_setup.md](../docs/optical_setup.md)).
 3. Route display cables behind the plate and secure them with clips.
 
+#### 4.3.1 Printed 3-point kinematic stage (Waveshare 16103)
+
+Printed parts: [cad/kinematic_tip_tilt_stage.scad](cad/kinematic_tip_tilt_stage.scad) (base and tilting plate), drawing [cad/drawings/kinematic_and_shroud_adapter_drawing.png](cad/drawings/kinematic_and_shroud_adapter_drawing.png).
+
+1. Print the carrier **without** its base bracket and gussets: `openscad -D carrier_include_base=false -o carrier_no_base.stl waveshare_16103_carrier.scad`. Fit the panel with the 8x M2.5 x 4 mm screws **before** the tilting plate covers the back of the carrier (the screw heads sit recessed in the counterbores).
+2. Press the 3x M3 nuts into the hex traps on the back of the tilting plate. Bolt the light-shroud collar, the carrier and the tilting plate together through the 4 M3 collar holes with M3 x 20 mm screws; the nuts sit in the recesses on the back of the tilting plate.
+3. Put one compression spring (OD 6-7 mm) on each of the 3 adjustment points between the tilting plate and the fixed plate, locating it in the spring seats. Insert the 3x M3 x 25 mm adjustment screws with M3 washers from behind the fixed plate and thread them into the trapped nuts until the nominal gap is about 12 mm at all three points.
+4. Bolt the base foot to the two 2020 rails with 2x M5 screws and T-nuts. The carrier cable notches and side window are repeated in the tilting plate; lead the cables down and back, and secure them so they cannot pull on the tilting plate.
+5. The 4 carrier nuts can be reached from behind through the access windows in the fixed plate.
+
 ### 4.4 Optical-axis height alignment
 
 The display centre must sit on the camera optical axis. In the CAD parts the height of the optical axis above the top of the 2020 rails is `camera_optical_axis_z + sled_thickness`, where `camera_optical_axis_z` is the height from the bottom of the AE Motor Drive FN to the lens centre. Canon does not publish this height, so measure it on your unit and set it in [cad/params.scad](cad/params.scad) before printing the carrier. The carrier then places the centre of the panel (and of the 3:2 crop) at that height automatically.
@@ -75,6 +85,13 @@ Goal: film plane and display plane parallel.
 5. Alternatively, and more reliably, **photograph the calibration chart** and inspect the four corners. If one side is consistently softer, adjust the corresponding tip/tilt screw on the display carrier in small increments and repeat.
 6. Record final screw positions.
 
+**Adjusting the printed kinematic stage (mirror trick):**
+1. With the front-surface mirror at the film plane and the shutter open on B, shine a small laser or a collimated spot along the optical axis from the display side, or observe the reflection of an illuminated crosshair on the display.
+2. Turn the **TIP screw** (horizontal from the pivot, viewed from behind) in small steps, e.g. 1/8 turn. It rotates the display about the **vertical** axis, so the reflected spot moves left/right. Standard M3 pitch is 0.5 mm per turn; over the 80 mm tip lever, 1/8 turn is about 0.045 degrees.
+3. Turn the **TILT screw** (vertical above the pivot). It rotates the display about the **horizontal** axis, so the reflected spot moves up/down. Over the 60 mm tilt lever, 1/8 turn is about 0.06 degrees.
+4. Leave the **pivot** screw as the reference. Turning all three screws by the same amount shifts the display slightly along the optical axis; refocus afterwards.
+5. Stop when the reflected spot returns along the incident path (or the reflected crosshair is centred and symmetric), then confirm with calibration-chart exposures of all four corners. The stage allows at least +/-3 degrees. Record the final screw positions.
+
 ## 6. Focus
 
 1. Set the calculated distance between lens and grid, and lens extension for the magnification.
@@ -85,6 +102,7 @@ Goal: film plane and display plane parallel.
 ## 7. Stray-light baffling and glare control
 
 1. Fit the printed light-shroud collar ([cad/light_shroud_collar.scad](cad/light_shroud_collar.scad)) to the carrier with 4x M3 screws, then build a shroud between the collar and the lens, and between the lens and camera if there are gaps (bellows).
+   **Lens end (52 mm adapter):** measure the outer diameter of your commercial 52 mm metal filter or step-up ring and set `filter_ring_od` in [cad/params.scad](cad/params.scad) before printing [cad/lens_shroud_adapter_52mm.scad](cad/lens_shroud_adapter_52mm.scad). Bond the ring into the rear socket with epoxy or CA glue (matte black inside), let it cure, then screw the ring onto the 52 mm filter thread of the FD 100mm f/4 Macro. Slide the matte-black shroud tube or bellows coming from the collar over the adapter collar, seat it against the raised lip, and secure it in the groove with a rubber band or tie. Check that the tube does not touch the focusing ring in a way that shifts focus, and leave enough slack for tip/tilt adjustment.
 2. Line the inside with matte black flocking; avoid shiny black plastic.
 3. Cover reflective metal parts near the optical path with matte black tape or paint.
 4. Darken the room during exposure. Check for light leaks by exposing a frame with the display showing all black; the negative should remain clear (base density only).

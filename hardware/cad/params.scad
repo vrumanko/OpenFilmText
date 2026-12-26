@@ -172,3 +172,50 @@ elec_flange_t        = 5.0;    // [DESIGN] vertical flange against the rail side
 elec_flange_h        = 24.0;   // [DESIGN] flange height above plate bottom
 elec_gap             = 10.0;   // [DESIGN] gap between RPi GPIO edge and trigger PCB J1 edge
 elec_margin          = 6.0;    // [DESIGN] plate margin around the boards
+
+// ---------------------------------------------------------------- 3-point kinematic tip/tilt stage
+// Base on the two 2020 rails + tilting plate bolted to the back of the Waveshare carrier.
+// The carrier must be printed WITHOUT its own base bracket and gussets for this
+// (waveshare_16103_carrier.scad, -D carrier_include_base=false).
+kin_base_t           = 6.0;   // [DESIGN] base foot thickness on the rails
+kin_base_len         = 56.0;  // [DESIGN] base foot length along the rails (X), behind the fixed plate
+kin_base_extra_y     = 16.0;  // [DESIGN] base foot extends beyond the rail outer faces
+kin_fixed_t          = 5.0;   // [DESIGN] fixed vertical plate thickness
+kin_tilt_t           = 6.0;   // [DESIGN] tilting plate thickness
+kin_gap              = 12.0;  // [DESIGN] nominal gap between tilting plate back and fixed plate front
+kin_plate_half_y     = 86.0;  // [DESIGN] half width of tilting / fixed plates (carrier half width 82.2)
+kin_plate_bot        = 24.0;  // [DESIGN] tilting plate bottom above rail top
+kin_plate_top        = 132.0; // [DESIGN] tilting plate top above rail top
+kin_fixed_bot        = 0.0;   // fixed plate starts on the rail top / foot
+// 3 adjustment points, right triangle, (Y, Z) in bench coordinates, viewed from behind (+X):
+kin_pivot            = [-40.0, 50.0];  // [DESIGN] pivot corner (lower left from behind)
+kin_tip_screw        = [ 40.0, 50.0];  // [DESIGN] horizontal from pivot: rotation about the vertical axis
+kin_tilt_screw       = [-40.0, 110.0]; // [DESIGN] vertical above pivot: rotation about the horizontal axis
+kin_adjust_range_deg = 3.0;   // [DESIGN] required +/- tip/tilt range
+kin_spring_od        = 7.0;   // [DESIGN] compression spring outer diameter 6-7 mm (OFT-017). VERIFY ON UNIT
+kin_spring_free_len  = 18.0;  // [DESIGN] spring free length 15-20 mm. VERIFY ON UNIT
+kin_spring_seat_d    = 7.8;   // locating recess for the spring
+kin_spring_seat_depth = 1.2;
+m3_clear_d           = 3.4;   // M3 clearance hole
+m3_nut_af            = 5.5;   // M3 hex nut across flats
+m3_nut_trap_af       = 5.8;   // nut trap across flats
+m3_nut_t             = 2.4;   // M3 hex nut thickness
+m3_nut_trap_depth    = 2.8;
+
+// ---------------------------------------------------------------- 52 mm lens light-shroud adapter
+// Canon New FD 100mm f/4 Macro filter thread 52 mm [CANON]. The adapter is bonded or
+// press-fitted onto a commercial 52 mm metal filter / step-up ring, so no printed M52x0.75 thread.
+lens_front_barrel_od = 60.0;  // front barrel outer diameter of the FD 100mm f/4 Macro. VERIFY ON UNIT
+filter_ring_od       = 55.0;  // outer diameter of the commercial 52 mm filter / step-up ring. VERIFY ON UNIT
+filter_ring_h        = 6.0;   // height of that ring. VERIFY ON UNIT
+adapter_ring_fit     = 0.3;   // [DESIGN] diametral clearance of the ring socket (glue / press fit)
+adapter_socket_wall  = 3.0;   // [DESIGN] wall around the ring socket
+adapter_socket_depth = 5.0;   // [DESIGN] depth of the ring socket
+adapter_clear_d      = 49.0;  // [DESIGN] clear aperture (>= 48 mm, no vignetting at 1:2.86)
+adapter_collar_od    = 74.0;  // [DESIGN] outer diameter of the shroud collar
+adapter_collar_h     = 16.0;  // [DESIGN] shroud collar height above the shoulder
+adapter_lip_h        = 2.5;   // [DESIGN] raised retention lip height (radial)
+adapter_lip_w        = 3.0;   // [DESIGN] raised retention lip width (axial)
+adapter_groove_depth = 1.2;   // [DESIGN] retention groove for a rubber band / tie
+adapter_groove_w     = 3.0;
+adapter_shoulder_t   = 3.0;   // [DESIGN] shoulder thickness between socket and collar

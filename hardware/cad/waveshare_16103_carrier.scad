@@ -12,6 +12,11 @@
 
 include <params.scad>
 
+// true: carrier with its own base bracket on the rails (default, unchanged STL).
+// false: plate only, for bolting the carrier back to kinematic_tip_tilt_stage.scad
+//   openscad -D carrier_include_base=false -o carrier_no_base.stl waveshare_16103_carrier.scad
+carrier_include_base = true;
+
 axis_z    = optical_axis_above_rail;          // panel / crop centre height above rail top
 plate_w   = panel_w + 2 * carrier_margin_x;  // along Y
 plate_top = axis_z + panel_h/2 + carrier_top_margin;
@@ -41,15 +46,17 @@ module carrier() {
     union() {
       // vertical plate (front face at X = 0, back face at X = carrier_plate_t)
       translate([0, 0, plate_bot]) rounded_plate(plate_w, plate_top - plate_bot, carrier_plate_t, 4);
-      // base bracket on the rails, behind the plate
-      translate([carrier_plate_t - 0.01, -base_w/2, 0])
-        cube([carrier_base_len, base_w, carrier_base_t]);
-      // gussets behind the plate, down onto the base bracket
-      for (s = [-1, 1])
-        translate([carrier_plate_t - 0.01, s * (rail_center_spacing/2 + 14) + gusset_t/2, carrier_base_t - 0.01])
-          rotate([90, 0, 0])
-            linear_extrude(gusset_t)
-              polygon([[0, 0], [carrier_base_len - 6, 0], [0, 40]]);
+      if (carrier_include_base) {
+        // base bracket on the rails, behind the plate
+        translate([carrier_plate_t - 0.01, -base_w/2, 0])
+          cube([carrier_base_len, base_w, carrier_base_t]);
+        // gussets behind the plate, down onto the base bracket
+        for (s = [-1, 1])
+          translate([carrier_plate_t - 0.01, s * (rail_center_spacing/2 + 14) + gusset_t/2, carrier_base_t - 0.01])
+            rotate([90, 0, 0])
+              linear_extrude(gusset_t)
+                polygon([[0, 0], [carrier_base_len - 6, 0], [0, 40]]);
+      }
       // front lip locating the light-shroud collar
       front_lip();
     }
