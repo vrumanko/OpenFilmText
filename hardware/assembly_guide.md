@@ -12,10 +12,11 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 ## 2. Build and square the 2020 bench
 
 1. Cut or obtain two straight 2020 rails of equal length. For the Canon New FD 100 mm f/4 Macro at the 1:2.86 reduction, use **700 mm** rails (650-750 mm is acceptable): the thin-lens film-to-screen track is about 521 mm, and the real lens needs a few centimetres more, so 700 mm leaves room for the sled, the carrier base and focusing. Use longer rails only for longer focal lengths or stronger reduction. Check straightness against a steel ruler; reject bowed profiles.
-2. Lay the rails parallel on the table. Join them with three cross members (near both ends and in the middle) using corner brackets and M5 T-nuts.
-3. **Square the frame:** measure both diagonals between opposite corners of the rail ends. Adjust until the diagonals are equal (within ~0.5 mm) and the rails are parallel along their length.
-4. Tighten brackets gradually in a cross pattern, re-checking diagonals after tightening.
-5. Fit damping feet or place the bench on a heavy base. Check with a level that the bench does not rock.
+2. **Mount the rails on top of the three under-rail cross members:** lay the three 300 mm cross members (`OFT-002`) flat on the table (near both ends and in the middle) as transverse feet, and rest the two 700 mm parallel rails (`OFT-001`) **on top of them**, centred along the cross members at **60 mm centre-to-centre** (**40 mm** inner gap between rails, **80 mm** outer-to-outer width). This matches `rail_center_spacing = 60.0` in the printed CAD parts, widens the footprint against tipping, and keeps the top T-slots completely clear for sliding the sled and carrier.
+3. **Fasten every crossing:** at each of the 6 rail-to-cross-member intersections, bolt the rail down to the cross member using **two 2020 90-degree cast corner brackets** (`OFT-003`, 12 total — one on each side of the rail/cross-member crossing, sitting on the cross member top face against the rail side face) with **M5 T-nuts** (`OFT-004`) and **M5 x 8 / M5 x 10 screws** (`OFT-005`). Leave the screws snug enough to hold alignment while still allowing fine adjustment.
+4. **Square the frame and verify spacing:** check that the inner gap between the two rails is **40.0 mm** (60.0 mm centre-to-centre) at both ends and the middle, and measure both diagonals between opposite corners of the rail ends until they are equal (within ~0.5 mm).
+5. Tighten all 12 corner brackets gradually in a cross pattern, re-checking the 40 mm inner gap and diagonals after tightening.
+6. Fit the four vibration-damping feet (`OFT-006`) under the outer ends of the front and rear cross members (or place the bench on a heavy base). Check with a level that the bench does not rock.
 6. Mark a reference scale or tape measure along one rail to record sled and carrier positions.
 
 ## 3. Camera sled

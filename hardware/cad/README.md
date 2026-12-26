@@ -41,7 +41,7 @@ Change values only in `params.scad`, then re-export the parts. The most importan
 |---|---|---|
 | `camera_optical_axis_z` | 70.0 | **VERIFY ON UNIT.** Height from the bottom of the AE Motor Drive FN (the face resting on the sled) to the lens centre. Canon publishes only overall sizes (New F-1 body 147 x 97 x 48 mm; with AE Motor Drive FN + Battery Pack FN 157 x 127 x 82 mm), not this height. The carrier follows it automatically. |
 | `sled_thickness` | 8.0 | Camera sled plate thickness. Optical axis above rail top = `camera_optical_axis_z + sled_thickness`. |
-| `rail_center_spacing` | 60.0 | Centre spacing of the two rails. **VERIFY ON UNIT** against your cross members. |
+| `rail_center_spacing` | 60.0 | Centre-to-centre spacing of the two parallel 2020 rails (40 mm inner gap, 80 mm outer-to-outer); rails bolt on top of the 3x 300 mm under-rail cross members with 90-degree corner brackets (`OFT-002`/`OFT-003`). |
 | `rail_slot_mouth` | 6.0 | Slot mouth of the 2020 profile (sled guide ribs are this minus 0.4 mm). **VERIFY ON UNIT**; V-slot profiles are wider at the face. |
 | `rail_length` | 700.0 | Recommended rail length. |
 | `clamp_web_t` | 1.6 | Material left under the M2.5 screw head. Do not increase it so far that the screw no longer engages, and never reduce the screw limit. |

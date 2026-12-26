@@ -1,10 +1,10 @@
 item,category,part_description,qty,est_unit_cost_eur,spec_notes,example_source
 OFT-001,Bench,2020 aluminium extrusion rail 700 mm (black anodized),2,7.50,"ROUGH ESTIMATE. Straight V-slot or T-slot 2020 profile; 700 mm recommended (650-750 mm; 1000 mm also works) for FD 100mm f/4 Macro at 1:2.86; check straightness with a ruler",Aluminium profile supplier / generic
-OFT-002,Bench,2020 aluminium extrusion cross member 300 mm,3,3.50,"ROUGH ESTIMATE. Keeps the two rails parallel and square",Aluminium profile supplier / generic
-OFT-003,Bench,2020 corner bracket with screws (inside or cast angle),12,1.20,"ROUGH ESTIMATE. For joining cross members to rails",Generic
-OFT-004,Bench,M5 T-nut for 2020 profile (drop-in or slide-in),60,0.15,"ROUGH ESTIMATE. Spring ball drop-in T-nuts are convenient",Generic
-OFT-005,Bench,M5x8 / M5x10 button head screws,60,0.08,"ROUGH ESTIMATE. Match T-nuts",Generic
-OFT-006,Bench,Vibration damping feet (rubber/sorbothane) or heavy base plate,4,3.00,"ROUGH ESTIMATE. Bench should sit on a heavy stable table",Generic
+OFT-002,Bench,2020 aluminium extrusion cross member 300 mm (under-rail transverse feet),3,3.50,"ROUGH ESTIMATE. Mounted UNDERNEATH the two 700 mm parallel rails (front, middle, rear) as transverse feet; keeps rails at 60 mm centre-to-centre (40 mm inner gap, 80 mm outer-to-outer) to match CAD, widens the base against tipping, and keeps top T-slots clear for sliding mounts. 200-300 mm length works",Aluminium profile supplier / generic
+OFT-003,Bench,2020 90-degree cast corner bracket (L-bracket, 20x20 mm),12,1.20,"ROUGH ESTIMATE. Joins the two 700 mm rails down onto the 3 under-rail cross members (2 brackets per crossing x 6 crossings = 12, mounted on the outer/side faces of each rail-to-cross-member joint). Alternative: flat 2020 T-joining plates on the outer faces",Generic
+OFT-004,Bench,M5 T-nut for 2020 profile (drop-in or slide-in),60,0.15,"ROUGH ESTIMATE. Spring ball drop-in T-nuts are convenient (24 used by the 12 bench corner brackets; remainder for sled, display carrier, electronics bracket and cable clips)",Generic
+OFT-005,Bench,M5x8 / M5x10 button head screws,60,0.08,"ROUGH ESTIMATE. Match M5 T-nuts (24 for the 12 bench corner brackets; remainder for sled, carrier and brackets)",Generic
+OFT-006,Bench,Vibration damping feet (rubber/sorbothane) or heavy base plate,4,3.00,"ROUGH ESTIMATE. Mount under the outer ends of the front and rear 300 mm cross members; bench should sit on a heavy stable table",Generic
 OFT-007,Camera mount,Macro focusing rail (Arca-style or screw-driven),1,35.00,"ROUGH ESTIMATE. Fine adjustment of camera/lens position along optical axis",Photo accessory supplier
 OFT-008,Camera mount,Camera sled plate for 2020 rails with 1/4"-20 screw,1,15.00,"ROUGH ESTIMATE. Sliding plate lockable with T-nuts or clamps",DIY / 3D printed
 OFT-009,Camera mount,Arca-Swiss compatible quick-release clamp and plate,1,20.00,"ROUGH ESTIMATE. Optional; repeatable camera removal",Photo accessory supplier

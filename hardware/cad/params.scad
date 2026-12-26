@@ -21,7 +21,7 @@ $fn = 48;
 rail_size            = 20.0;   // 2020 profile 20 x 20 mm (Misumi HFS5-2020)
 rail_slot_mouth      = 6.0;    // B-type slot mouth 6 mm; V-slot mouth is wider at the face. VERIFY ON UNIT
 rail_length          = 700.0;  // [DESIGN] recommended rail length (650-750 mm acceptable)
-rail_center_spacing  = 60.0;   // [DESIGN] centre-to-centre spacing of the two parallel rails. VERIFY ON UNIT (depends on cross members)
+rail_center_spacing  = 60.0;   // [DESIGN] centre-to-centre spacing of the two parallel 2020 rails (40 mm inner gap, 80 mm outer-to-outer); rails bolt on top of 3x 300 mm under-rail cross members
 
 // ---------------------------------------------------------------- Waveshare 16103 panel
 panel_w              = 140.40; // [WS-2D] outline width 140.40 +/- 0.05 (CG OD)
