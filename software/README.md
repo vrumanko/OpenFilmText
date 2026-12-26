@@ -255,3 +255,35 @@ python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manife
 ## Fonts
 
 See [fonts/README.md](fonts/README.md). If `--font` is omitted, a monospaced font is chosen in this order: JetBrains Mono, IBM Plex Mono, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono, Ubuntu Mono, FreeMono. Pillow's default font is used only if none of those is available.
+
+## Scan verification
+
+`software/verify_scan.py` checks a scanned or photographed 35 mm B&W negative, or a rendered PNG, against the expected frame text and/or a roll `manifest.json`.
+
+A rendered frame is bright text on black. A B&W negative of the OLED is dark text on a bright base. `--invert auto` (default) turns both into black text on white for OCR. Use `--invert always` or `--invert never` to force the choice. Optional `--crop x,y,w,h`, `--rotate 0|90|180|270`, `--threshold`, and `--save-preprocessed <path>` are available.
+
+OCR uses Tesseract when it is installed:
+
+```bash
+sudo apt install tesseract-ocr
+```
+
+If Tesseract is not installed, pass text that was extracted elsewhere with `--ocr-text`.
+
+```bash
+# Verify a negative scan against the roll manifest and the exact frame text
+python3 software/verify_scan.py scan_negative.png \
+    --manifest output/archive/roll_01/manifest.json --frame 2 \
+    --expected-text output/frame_0002.txt \
+    --invert auto --save-preprocessed output/scan_clean.png \
+    --report-json output/verify.json --report-md output/verify.md
+
+# Manifest only: header ROLL/FR and footer SHA256 prefix
+python3 software/verify_scan.py scan_negative.png \
+    --manifest output/archive/roll_01/manifest.json --frame 2 \
+    --ocr-text output/scan_ocr.txt
+```
+
+The content-frame header looks like `ROLL 01/02 | FR 02/36 | filename`. The footer looks like `SHA256: <first 16 hex>`. The manifest stores the full 64-hex SHA-256 of the exact UTF-8 frame text in `sha256` / `text_sha256`.
+
+`--expected-text` is the exact UTF-8 text laid out on that frame (the pipeline hashes this text; it does not write it as a separate file). CER and WER are computed when `--expected-text` is given. Header and footer lines are ignored for those text metrics. The command exits 0 when CER is within `--max-cer` (default 0.02) and the checksum matches when a checksum is present. It exits 1 on verification failure, 2 on bad input, and 3 when Tesseract is missing and `--ocr-text` was not given.
