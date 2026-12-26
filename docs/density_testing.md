@@ -7,7 +7,7 @@ How to measure how many **loupe-readable characters** fit on one 24 × 36 mm fra
 | Level | Characters per frame | Purpose |
 |---|---|---|
 | Baseline | ~2,000 | Prove the optical path, alignment and exposure |
-| Intermediate | ~5,000 | Validate tiled OLED grid and focus uniformity |
+| Intermediate | ~5,000 | Validate display imaging and focus uniformity |
 | Target | >10,000 | Demonstrate archival density with loupe legibility |
 
 ## 2. Resolution math
@@ -38,9 +38,27 @@ These grids ignore margins, headers, footers and fiducials, which reduce capacit
 8 lp / 0.37 mm ≈ 22 lp/mm
 ```
 
-This is far below the resolution of fine-grain films, so the limiting factors are expected to be the **lens, focus, alignment, vibration, exposure and OLED pixel structure**, not the film itself. Verify this assumption by testing.
+This is far below the resolution of fine-grain films, so the limiting factors are expected to be the **lens, focus, alignment, vibration, exposure and display pixel structure**, not the film itself. Verify this assumption by testing.
 
-**OLED pixel requirement.** Each character on the OLED needs enough pixels to form distinguishable glyphs, typically at least 5×7 pixels plus spacing (about 6×9 to 8×12 pixels per cell). For ~155 × 65 characters, the grid needs roughly 1,000–1,250 × 600–780 pixels in total. Choose OLED modules and grid size accordingly; low-resolution modules (e.g. 128×64) limit density regardless of optics.
+### Primary display: Waveshare 5.5" HDMI AMOLED (SKU 16103)
+
+The centred 3:2 crop is **1620 × 1080 px** (~103.0 × 68.7 mm). Theoretical character capacity before margins, header, footer and fiducials:
+
+| Cell size on display | Characters per line | Lines | Characters per frame |
+|---|---|---|---|
+| 10 × 14 px | 162 | 77 | ~12,500 |
+| 8 × 12 px | 202 | 90 | ~18,200 |
+| 6 × 8 px | 270 | 135 | ~36,400 |
+
+On film, one display pixel is about 22 µm, so an 8 × 12 px cell is about 0.18 × 0.27 mm and a 6 × 8 px cell about 0.13 × 0.18 mm. These are theoretical pixel capacities only: the lens, focus, glass reflections and film must still resolve the glyphs, and smaller cells are harder to read with a loupe. The >10,000 characters/frame target is therefore well within the pixel budget of this panel, but it has **not** been validated on film.
+
+Because the panel is a single seamless display, there are no tile gaps or per-tile margins.
+
+**Text colour.** Test both pure white `(255,255,255)` and pure green `(0,255,0)` text on true black `(0,0,0)`. Pure green narrows the spectrum and is worth testing on panchromatic B&W film to reduce blur from lens chromatic aberration. Render with `--color white` / `--color green`, and bracket exposure separately for each colour.
+
+**Glossy cover glass.** Reflections in the glossy glass can lower contrast and fill in small characters. Test with the matte-black shroud and lens anti-reflection mask fitted, and include an all-black frame to check for reflected stray light.
+
+**OLED pixel requirement (general, including tiled fallback).** Each character on the OLED needs enough pixels to form distinguishable glyphs, typically at least 5×7 pixels plus spacing (about 6×9 to 8×12 pixels per cell). For ~155 × 65 characters, the grid needs roughly 1,000–1,250 × 600–780 pixels in total. Choose OLED modules and grid size accordingly; low-resolution modules (e.g. 128×64) limit density regardless of optics.
 
 **Loupe readability.** A 10× loupe makes a 0.37 mm character appear about 3.7 mm high, which is readable for most people. Record the loupe magnification used for every legibility judgement.
 
@@ -58,21 +76,28 @@ Test variables:
 
 | Variable | Values to test |
 |---|---|
-| Character density | 2,000 / 5,000 / 10,000 / 15,000 chars per frame |
+| Character density | 2,000 / 5,000 / 10,000 / 15,000 chars per frame (and higher if legible) |
+| Text colour | white `(255,255,255)` / green `(0,255,0)` |
+| Font size (Waveshare) | e.g. 14, 12, 10, 8 px |
 | Aperture | f/4, f/5.6, f/8, f/11 |
 | Exposure | 5-step bracket around the metered/estimated value |
-| OLED brightness | low / medium / high |
-| Magnification | at least two grid sizes if practical |
+| Display brightness | low / medium / high |
+| Shroud | with / without matte-black baffle (reflection check) |
 
 ## 4. Test procedure
 
 1. Generate the calibration chart:
    ```bash
-   python3 software/calibration/generate_test_chart.py --output output/calibration_chart.png --width 512 --height 768
+   # Waveshare 5.5" HDMI AMOLED (default): 1920x1080 with centred 1620x1080 3:2 area
+   python3 software/calibration/generate_test_chart.py --output output/calibration_chart.png
+   python3 software/calibration/generate_test_chart.py --output output/calibration_chart_green.png --color green
+   # Fallback tiled SPI grid:
+   python3 software/calibration/generate_test_chart.py --preset spi-2x3 --output output/calibration_chart_spi.png
    ```
 2. Render test pages with known text at each density. Use text with varied characters, including easily confused pairs (`0 O`, `1 l I`, `5 S`, `8 B`, `rn m`, `; :`).
    ```bash
-   python3 software/renderer/render_frame.py sample.txt --output output/frames --font-size 10 --checksum
+   python3 software/renderer/render_frame.py sample.txt --output output/frames --font-size 12 --checksum
+   python3 software/renderer/render_frame.py sample.txt --output output/frames_green --font-size 12 --checksum --color green
    ```
 3. Align and focus the system (see [optical_setup.md](optical_setup.md)).
 4. Expose the calibration chart and test pages across the matrix. Keep a written log mapping frame numbers to settings.
@@ -104,16 +129,18 @@ A density level is considered **achieved** when at least three consecutive frame
 
 Use a table like:
 
-| Frame | Film | Density | Lens | Aperture | Exposure | OLED brightness | Loupe | Grade | Notes |
+| Frame | Film | Density | Colour | Lens | Aperture | Exposure | Display brightness | Loupe | Grade | Notes |
 |---|---|---|---|---|---|---|---|---|---|
-| 01 | CMS 20 II | 2,000 | 100 mm macro | f/8 | 1/4 s | medium | 10× | – | – |
+| 01 | CMS 20 II | 2,000 | white | 100 mm macro | f/8 | 1/4 s | medium | 10× | – | – |
 
 ## 6. Common failure modes
 
 - **Corners soft, centre sharp:** field curvature or tilted planes.
-- **One side soft:** film plane and OLED plane not parallel.
+- **One side soft:** film plane and display plane not parallel.
 - **Closed counters (e, a, 8):** overexposure, blooming or insufficient resolution.
 - **Broken strokes:** underexposure or focus error.
 - **Horizontal banding:** OLED PWM or refresh interacting with shutter speed.
 - **Double edges / blur in one direction:** vibration or mirror slap.
-- **Dark bands across text:** gaps between OLED modules crossing characters.
+- **Dark bands across text:** gaps between OLED modules crossing characters (tiled fallback only).
+- **Low contrast / grey background:** reflections in the glossy cover glass or stray light.
+- **Colour fringes or soft edges that improve with green text:** chromatic aberration.

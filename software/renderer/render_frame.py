@@ -1,9 +1,19 @@
 #!/usr/bin/env python3
 """OpenFilmText frame renderer.
 
-Reads a UTF-8 text file and paginates it into film-frame images for a flat
-grid of OLED modules. Each output PNG is one 35 mm frame composed of
-``--cols`` x ``--rows`` tiles.
+Reads a UTF-8 text file and paginates it into film-frame images for the
+display. Each output PNG is one 35 mm frame.
+
+Presets (``--preset``):
+
+* ``waveshare-5.5`` (default): Waveshare 5.5" HDMI AMOLED (SKU 16103),
+  1920x1080. The text is laid out in a centred 1620x1080 (3:2) active
+  region; the left and right 150 px are black pillarboxes, so the PNG can be
+  shown 1:1 fullscreen over HDMI without stretching.
+* ``spi-2x3``: fallback tiled grid of 2x3 monochrome SPI PMOLED modules
+  (e.g. SSD1322 / SH1122), 256x256 px per tile by default.
+* ``custom``: any tiled grid given with ``--cols/--rows/--tile-w/--tile-h``
+  (selecting any of these options switches to ``custom`` automatically).
 
 Layout of one frame (composite image)::
 
@@ -267,18 +277,37 @@ def render_page(args, page, tiles, font, frame_no: int, total: int, doc_hash: st
     return img, chars
 
 
+PRESETS = {
+    # Single HDMI panel: 1920x1080 canvas, centred 1620x1080 3:2 active region.
+    "waveshare-5.5": {"cols": 1, "rows": 1, "tile_w": 1620, "tile_h": 1080,
+                      "canvas": (1920, 1080)},
+    # Tiled SPI PMOLED fallback.
+    "spi-2x3": {"cols": 2, "rows": 3, "tile_w": 256, "tile_h": 256, "canvas": None},
+    "custom": {"cols": 2, "rows": 3, "tile_w": 256, "tile_h": 256, "canvas": None},
+}
+GRID_OPTS = ("cols", "rows", "tile_w", "tile_h")
+COLORS = {"white": (255, 255, 255), "green": (0, 255, 0)}
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        description="Render a UTF-8 text file into OpenFilmText film-frame PNGs for an OLED grid.")
+        description="Render a UTF-8 text file into OpenFilmText film-frame PNGs. "
+                    "Default preset: waveshare-5.5 (1920x1080 HDMI AMOLED, centred 1620x1080 3:2 region).")
+    p.add_argument("--preset", choices=sorted(PRESETS),
+                   help="display preset (default: waveshare-5.5; 'custom' if any grid option is given)")
+    p.add_argument("--color", choices=sorted(COLORS), default="white",
+                   help="text colour on black: white (255,255,255) or green (0,255,0) for "
+                        "green-channel exposure tests on B&W film (default: white)")
     p.add_argument("input", help="input text file (UTF-8)")
     p.add_argument("-o", "--output", default="output/frames", help="output directory (default: output/frames)")
-    p.add_argument("--cols", type=int, default=2, help="OLED tiles horizontally (default: 2)")
-    p.add_argument("--rows", type=int, default=3, help="OLED tiles vertically (default: 3)")
-    p.add_argument("--tile-w", type=int, default=256, help="tile width in pixels (default: 256)")
-    p.add_argument("--tile-h", type=int, default=256, help="tile height in pixels (default: 256)")
+    p.add_argument("--cols", type=int, default=None, help="OLED tiles horizontally (custom grid; default: 2)")
+    p.add_argument("--rows", type=int, default=None, help="OLED tiles vertically (custom grid; default: 3)")
+    p.add_argument("--tile-w", type=int, default=None, help="tile width in pixels (custom grid; default: 256)")
+    p.add_argument("--tile-h", type=int, default=None, help="tile height in pixels (custom grid; default: 256)")
     p.add_argument("--font-size", type=int, default=12, help="text font size in pixels (default: 12)")
     p.add_argument("--font", help="path to a monospace TTF/OTF font")
-    p.add_argument("--margin", type=int, default=6, help="margin inside each tile in pixels (default: 6)")
+    p.add_argument("--margin", type=int, default=None,
+                   help="margin inside each tile in pixels (default: 24 for waveshare-5.5, 6 otherwise)")
     p.add_argument("--line-spacing", type=float, default=1.0, help="line spacing factor (default: 1.0)")
     p.add_argument("--wrap", choices=["word", "char", "none"], default="word",
                    help="line wrapping mode (default: word; 'none' keeps lines and clips overflow)")
@@ -291,13 +320,58 @@ def parse_args(argv=None):
                    help="draw faint lines at tile boundaries (alignment aid)")
     p.add_argument("--tiles", action="store_true", help="also write per-tile PNGs (one per OLED module)")
     p.add_argument("--invert", action="store_true",
-                   help="render black text on white instead of white on black")
+                   help="render black text on a white/green background instead of colour on black")
+    p.add_argument("--active-border", action="store_true",
+                   help="draw a thin border around the 3:2 active region (waveshare-5.5 alignment aid)")
     p.add_argument("--max-frames", type=int, default=0, help="stop after this many frames (0 = no limit)")
     return p.parse_args(argv)
 
 
+def resolve_preset(args) -> str | None:
+    """Apply the display preset. Returns an error message or None."""
+    grid_given = any(getattr(args, n) is not None for n in GRID_OPTS)
+    if args.preset is None:
+        args.preset = "custom" if grid_given else "waveshare-5.5"
+    if args.preset == "waveshare-5.5" and grid_given:
+        return "--cols/--rows/--tile-w/--tile-h cannot be combined with --preset waveshare-5.5; " \
+               "use --preset spi-2x3 or --preset custom for tiled grids"
+    preset = PRESETS[args.preset]
+    for n in GRID_OPTS:
+        if getattr(args, n) is None:
+            setattr(args, n, preset[n])
+    if args.margin is None:
+        args.margin = 24 if args.preset == "waveshare-5.5" else 6
+    args.canvas = preset["canvas"]
+    return None
+
+
+def to_canvas(img, args):
+    """Colourise an 'L' image and, for the HDMI preset, centre it on the 1920x1080 canvas."""
+    colour = COLORS[args.color]
+    if args.invert:
+        bg, fg = colour, (0, 0, 0)
+    else:
+        bg, fg = (0, 0, 0), colour
+    rgb = Image.new("RGB", img.size, bg)
+    rgb.paste(Image.new("RGB", img.size, fg), mask=img)
+    if not args.canvas:
+        return rgb
+    canvas = Image.new("RGB", args.canvas, (0, 0, 0))
+    ox = (args.canvas[0] - img.size[0]) // 2
+    oy = (args.canvas[1] - img.size[1]) // 2
+    canvas.paste(rgb, (ox, oy))
+    if args.active_border:
+        d = ImageDraw.Draw(canvas)
+        d.rectangle([ox, oy, ox + img.size[0] - 1, oy + img.size[1] - 1], outline=fg)
+    return canvas
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
+    err = resolve_preset(args)
+    if err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     for name in ("cols", "rows", "tile_w", "tile_h", "font_size"):
         if getattr(args, name) < 1:
             print(f"error: --{name.replace('_', '-')} must be >= 1", file=sys.stderr)
@@ -344,20 +418,27 @@ def main(argv=None) -> int:
     for n, page in enumerate(pages, start=1):
         img, chars = render_page(args, page, tiles, font, n, total, doc_hash, line_h, header_h, footer_h)
         chars_total += chars
-        if args.invert:
-            img = Image.eval(img, lambda v: 255 - v)
-        img.save(out / f"frame_{n:04d}.png")
+        # Inversion (black text on coloured background) is handled in to_canvas().
+        rgb = to_canvas(img, args)
+        rgb.save(out / f"frame_{n:04d}.png")
         if args.tiles:
             tile_dir = out / "tiles"
             tile_dir.mkdir(exist_ok=True)
+            ox = (args.canvas[0] - img.size[0]) // 2 if args.canvas else 0
+            oy = (args.canvas[1] - img.size[1]) // 2 if args.canvas else 0
             for t in tiles:
-                box = (t.col * args.tile_w, t.row * args.tile_h,
-                       (t.col + 1) * args.tile_w, (t.row + 1) * args.tile_h)
-                img.crop(box).save(tile_dir / f"frame_{n:04d}_tile_r{t.row}c{t.col}.png")
+                box = (ox + t.col * args.tile_w, oy + t.row * args.tile_h,
+                       ox + (t.col + 1) * args.tile_w, oy + (t.row + 1) * args.tile_h)
+                rgb.crop(box).save(tile_dir / f"frame_{n:04d}_tile_r{t.row}c{t.col}.png")
 
     print(f"font: {font_name}")
+    print(f"preset: {args.preset}, colour: {args.color} {COLORS[args.color]}")
     print(f"composite: {args.cols * args.tile_w}x{args.rows * args.tile_h} px, "
           f"grid {args.cols}x{args.rows} tiles of {args.tile_w}x{args.tile_h} px")
+    if args.canvas:
+        ox = (args.canvas[0] - args.cols * args.tile_w) // 2
+        print(f"canvas: {args.canvas[0]}x{args.canvas[1]} px, active region centred with "
+              f"{ox} px black pillarbox on left and right")
     print("tile capacities (chars/line x lines): "
           + ", ".join(f"r{t.row}c{t.col}={t.cols}x{t.rows}" for t in tiles))
     print(f"capacity: {capacity} characters per frame (before line-break losses)")

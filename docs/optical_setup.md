@@ -1,10 +1,10 @@
 # Optical setup
 
-This document describes how to choose and set up the optics that image the OLED text grid onto a 24 × 36 mm film frame. Values are design estimates unless stated otherwise; verify them on the bench.
+This document describes how to choose and set up the optics that image the display onto a 24 × 36 mm film frame. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**; a tiled monochrome SPI PMOLED grid remains a low-density fallback. Values are design estimates unless stated otherwise; verify them on the bench.
 
 ## 1. Geometry and reproduction ratio
 
-The 35 mm full frame is **24 × 36 mm**. The OLED grid is the *object*; the film is the *image*. Because the grid is larger than the frame, the system works in **reduction**.
+The 35 mm full frame is **24 × 36 mm**. The display is the *object*; the film is the *image*. Because the grid is larger than the frame, the system works in **reduction**.
 
 Define the magnification (reproduction ratio) as
 
@@ -13,16 +13,44 @@ m = image size / object size = 36 mm / W_grid        (long side)
                               = 24 mm / H_grid        (short side)
 ```
 
-where *W_grid* and *H_grid* are the active (lit) dimensions of the OLED grid. The grid aspect ratio should match 3:2, otherwise the frame is not filled or the grid is cropped.
+where *W_grid* and *H_grid* are the active (lit) dimensions of the display area that is imaged. That area should match 3:2, otherwise the frame is not filled or the display is cropped.
+
+### Primary display: Waveshare 5.5" HDMI AMOLED (SKU 16103)
+
+| Property | Value |
+|---|---|
+| Panel | 5.5" AMOLED, RGB, 1920 × 1080 landscape (~400 PPI, ~0.0635 mm pixel pitch) |
+| Active area | 121.8 × 68.7 mm (16:9) |
+| 3:2 crop for 35 mm film | centred **1620 × 1080 px**, ~**103.0 × 68.7 mm** |
+| Module outline | 140.4 × 74.76 mm; thickness 4.8 mm (AMOLED + PCB), 11 mm with HDMI holder |
+| Interface | HDMI (driver-free on Raspberry Pi); 5 V DC via Micro-USB, 250 mA (all black) to 650 mA (all white) |
+| Cover | glossy toughened glass (6H), capacitive touch (touch not used) |
+
+The panel is 16:9, while the film frame is 3:2. The renderer therefore draws the frame into the centred 1620 × 1080 region of a 1920 × 1080 image and leaves 150 px black pillarboxes on the left and right. Those pillarboxes are unlit AMOLED pixels (true black) and fall outside the film frame.
+
+```
+m = 36.0 mm / 103.0 mm ≈ 0.350      (long side)
+m = 24.0 mm / 68.7 mm  ≈ 0.349      (short side)
+reduction ≈ 103.0 / 36.0 ≈ 2.86 : 1
+```
+
+One display pixel (~0.0635 mm) is imaged to about 0.0635 × 0.35 ≈ **22 µm** on film.
+
+| Object area imaged | Width | Magnification m | Reduction | Comment |
+|---|---|---|---|---|
+| **Waveshare 16103, centred 3:2 crop** | **103.0 mm** | **≈ 0.35** | **≈ 1:2.86** | **Primary configuration** |
+| Waveshare 16103, full 16:9 width (not used for 3:2 frames) | 121.8 mm | ≈ 0.30 | ≈ 1:3.4 | Would letterbox vertically on 3:2 film |
+
+### Other display sizes (fallback tiled grids)
 
 | Grid active width W | Magnification m | Reduction | Comment |
 |---|---|---|---|
-| 72 mm | 0.50 | 1:2 | Short bench, larger characters on OLED needed |
+| 72 mm | 0.50 | 1:2 | Short bench, larger characters on the display needed |
 | 108 mm | 0.33 | 1:3 | Moderate |
 | 144 mm | 0.25 | 1:4 | Typical target for a 2×3 grid of small modules |
 | 180 mm | 0.20 | 1:5 | Longer bench; lens must cover the field well |
 
-The physical gaps (bezels) between OLED modules are imaged as dark bands. Either keep them narrow relative to character size, or lay out text per tile so that no character crosses a gap (the renderer does the latter by default).
+For tiled fallback grids, the physical gaps (bezels) between OLED modules are imaged as dark bands. Either keep them narrow relative to character size, or lay out text per tile so that no character crosses a gap (the renderer does the latter by default).
 
 ## 2. Working distance and lens choice
 
@@ -38,7 +66,19 @@ m = s_i / s_o
 
 Real lenses are not thin; distances are measured from the principal planes, so treat these as starting estimates and set the final position by focusing on the bench.
 
-Approximate lens-to-OLED distance *s_o* and total track:
+**Primary display (m ≈ 0.35, Waveshare 16103 3:2 crop):**
+
+| Lens f | Object distance s_o (lens to display) | Image distance s_i (lens to film) | Total track |
+|---|---|---|---|
+| 90 mm | ≈ 347 mm | ≈ 122 mm | ≈ 469 mm |
+| 100 mm | ≈ 386 mm | ≈ 135 mm | ≈ 521 mm |
+| 105 mm | ≈ 405 mm | ≈ 142 mm | ≈ 547 mm |
+| 135 mm | ≈ 521 mm | ≈ 182 mm | ≈ 703 mm |
+| 150 mm | ≈ 579 mm | ≈ 202 mm | ≈ 782 mm |
+
+A reduction of about 1:2.86 is close to the reproduction ratios that 90–105 mm macro lenses are designed for, which is why they are the preferred choice for the primary display.
+
+**Other magnifications (for reference):**
 
 | Lens f | m = 0.5 | m = 0.33 | m = 0.25 | m = 0.2 |
 |---|---|---|---|---|
@@ -63,11 +103,11 @@ Guidelines:
 d_Airy ≈ 2.44 · λ · N · (1 + m)
 ```
 
-  where *N* is the f-number and *λ* the wavelength. Example: λ = 550 nm, N = 8, m = 0.25 → d ≈ 2.44 × 0.55 µm × 8 × 1.25 ≈ **13 µm**. At N = 16 it doubles to ≈ 27 µm.
+  where *N* is the f-number and *λ* the wavelength. Example: λ = 550 nm, N = 8, m = 0.25 → d ≈ 2.44 × 0.55 µm × 8 × 1.25 ≈ **13 µm**. At N = 16 it doubles to ≈ 27 µm. For the primary display (m ≈ 0.35): N = 5.6 → ≈ 10 µm, N = 8 → ≈ 14.5 µm, N = 11 → ≈ 20 µm. Compare with the imaged pixel size of ≈ 22 µm.
 
 - A practical compromise for flat-field reproduction is usually **f/5.6 to f/8** (effective f-number is N·(1+m), but the difference is small at strong reduction). Determine the optimum empirically with the calibration chart: photograph it at each aperture and compare centre and corner resolution.
 
-Note: if the lens is extended significantly beyond infinity focus, the effective f-number increases and exposure must be compensated (bellows factor (1 + m)²). At m = 0.25 this is only about +0.6 EV, but it matters for exposure calibration.
+Note: if the lens is extended significantly beyond infinity focus, the effective f-number increases and exposure must be compensated (bellows factor (1 + m)²). At m = 0.25 this is only about +0.6 EV; at m ≈ 0.35 it is about +0.9 EV. It matters for exposure calibration.
 
 ## 4. Parallel plane alignment
 
@@ -79,8 +119,8 @@ Procedure (see also [../hardware/assembly_guide.md](../hardware/assembly_guide.m
 
 1. Make the bench rail straight and square.
 2. Mount the camera so the film plane is perpendicular to the rail axis.
-3. Mount the OLED carrier on a **3-point kinematic adjustment** (three fine screws) so tip and tilt can be trimmed.
-4. Use the **mirror trick**: place a flat front-surface mirror in the film plane (or against the film rails with the back open), illuminate from the OLED side, and check that the reflection of the grid is symmetric; or use a laser pointer along the axis and compare reflections.
+3. Mount the display carrier on a **3-point kinematic adjustment** (three fine screws) so tip and tilt can be trimmed.
+4. Use the **mirror trick**: place a flat front-surface mirror in the film plane (or against the film rails with the back open), illuminate from the display side, and check that the reflection of the display is symmetric; or use a laser pointer along the axis and compare reflections.
 5. Photograph the calibration chart and compare the four corners and the centre. Adjust tip/tilt until all corners are equally sharp.
 
 ## 5. Exposure for self-emissive OLEDs
@@ -98,17 +138,38 @@ OLEDs emit their own light, so exposure depends on OLED luminance, magnification
 - Mind **reciprocity failure** for exposures longer than about 1 s (CMS 20 II datasheet: +1/2 stop at 1 s).
 - Keep OLED brightness moderate: very high brightness increases blooming and shortens OLED life; very low brightness may increase PWM artefacts.
 
+### Glossy cover glass and reflections
+
+The Waveshare 16103 has a **glossy toughened-glass cover**. Glass reflects light coming from the lens/camera side and from the surroundings:
+
+- Enclose the path between the display and the lens in a **matte-black shroud/baffle** so the glass only "sees" black surfaces.
+- Fit a **matte-black anti-reflection mask** around the lens barrel / front of the camera, so the lens and camera body are not reflected in the glass and imaged back onto the film.
+- Eliminate **off-axis stray light**: darken the room, cover indicator LEDs, and avoid light entering the shroud from the sides.
+- Keep the glass clean; fingerprints and dust scatter light and reduce contrast.
+- Check reflections with a dark test frame: display an all-black image and expose; any density above film base indicates stray light or reflections.
+
+### White vs. green rendering
+
+White pixels on an RGB AMOLED are made of red, green and blue sub-pixels. A lens focuses different wavelengths at slightly different distances (**longitudinal chromatic aberration**) and at slightly different magnifications (**lateral chromatic aberration**), which can blur or fringe small characters on film.
+
+- Render pure white `(255,255,255)` text on true black `(0,0,0)` as the baseline.
+- Also test pure green `(0,255,0)` text on true black (`--color green` in the renderer and calibration chart). Using mainly the green channel narrows the spectrum and can reduce chromatic-aberration blur on panchromatic B&W film.
+- Green may need a different exposure because film sensitivity and panel luminance differ by colour; bracket exposure separately.
+- Compare white and green frames at the same density with a loupe or scanner, especially near the corners where lateral chromatic aberration is strongest.
+
 ## 6. Vibration and stray light
 
 - Use mirror lock-up where available, and allow the mirror and shutter to settle before and after the exposure.
 - Trigger electrically through the isolated release; do not touch the camera during exposure.
 - Mount the bench on a heavy, damped base.
-- Use a matte black light baffle/shroud between lens and OLED grid, and keep lens surfaces clean.
+- Use a matte black light baffle/shroud between lens and display, and keep lens surfaces clean.
 
 ## 7. Checklist before a test roll
 
-- [ ] Grid aspect ratio matches 3:2 or cropping is intentional.
-- [ ] Magnification set so the grid fills the frame with a small margin for fiducials.
+- [ ] Imaged area aspect ratio matches 3:2 (Waveshare: centred 1620 × 1080 crop) or cropping is intentional.
+- [ ] Display shows the 1920 × 1080 image 1:1 without scaling or rotation errors.
+- [ ] Glossy glass reflections checked with an all-black test frame.
+- [ ] Magnification set so the imaged area fills the frame with a small margin for fiducials.
 - [ ] Focus checked at centre and all four corners.
 - [ ] Aperture chosen from a bracketed test.
 - [ ] Exposure chosen from a bracketed test at the intended OLED brightness.

@@ -2,33 +2,35 @@
 
 Phased plan from a bare bench to a validated archival writer. Exit criteria are deliberately measurable.
 
-## Phase 0 – Bench and single-OLED test
+## Phase 0 – Bench and single-panel HDMI AMOLED test
 
-**Goal:** prove that a single OLED module can be imaged sharply onto film.
+**Goal:** prove that the Waveshare 5.5" HDMI AMOLED (SKU 16103) can be imaged sharply onto film.
 
-- Build the 2020 extrusion bench with camera sled and a simple OLED holder.
-- Mount one monochrome OLED module and a 90–150 mm macro/process lens.
-- Generate the calibration chart (`software/calibration/generate_test_chart.py`) and display it on the OLED.
+- Build the 2020 extrusion bench with camera sled and a simple display holder.
+- Mount the Waveshare 5.5" HDMI AMOLED using its M2.5 holes. **Screws must not exceed M2.5 × 4 mm**, or they will damage the panel.
+- Connect the panel to a Raspberry Pi over HDMI and power it with 5 V via Micro-USB. The panel reports portrait 1080 × 1920 in its EDID by default; configure the Pi for landscape 1920 × 1080 and verify 1:1 pixel mapping with a fullscreen test image.
+- Mount a 90–105 mm macro lens; set the reduction to about 1:2.86 (m ≈ 0.35) so the centred 1620 × 1080 (3:2) area fills the 36 × 24 mm frame.
+- Generate the calibration chart (`software/calibration/generate_test_chart.py`, default 1920 × 1080) and display it fullscreen.
 - Find best focus and aperture; bracket exposure.
 - Expose a short test roll on one or two films.
 
 **Exit criteria:**
 - Calibration chart readable on film with a loupe; line-pair groups resolved at the planned character scale.
-- Documented best aperture and exposure for the tested OLED brightness.
+- Documented best aperture and exposure for the tested display brightness.
 
-## Phase 1 – Tiled grid and manual trigger
+## Phase 1 – Full-frame alignment, glare control and manual trigger
 
-**Goal:** image a flat multi-module OLED grid.
+**Goal:** image the whole 3:2 active area uniformly, without reflections from the glossy cover glass.
 
-- Build the 3-point kinematic OLED carrier plate for a 2×2 or 2×3 grid.
-- Align modules coplanar; minimize gaps.
-- Align film plane and grid plane (mirror trick, corner focus).
-- Add light baffle/shroud.
-- Render multi-tile frames with `software/renderer/render_frame.py`; trigger the camera manually or with a cable release.
+- Build the 3-point kinematic carrier plate for the single AMOLED panel (no module tiling or coplanar alignment between modules is needed).
+- Align the film plane and the panel plane (mirror trick, corner focus).
+- Add a matte-black light baffle/shroud and a lens/camera anti-reflection mask; check an all-black frame for reflections.
+- Render frames with `software/renderer/render_frame.py` (default `waveshare-5.5` preset) in white and green (`--color green`); trigger the camera manually or with a cable release.
+- Optional fallback: a tiled 2×3 SPI PMOLED grid (`--preset spi-2x3`) can be evaluated separately as a low-density / ESP32-only alternative.
 
 **Exit criteria:**
 - All four corners and centre equally sharp on test frames.
-- ~2,000 characters per frame readable at grade B or better (see [density_testing.md](density_testing.md)).
+- ~2,000 characters per frame readable at grade B or better, and a first check at ~5,000 (see [density_testing.md](density_testing.md)).
 
 ## Phase 2 – Automated optocoupler sequencer
 
@@ -48,9 +50,10 @@ Phased plan from a bare bench to a validated archival writer. Exit criteria are 
 
 **Goal:** demonstrate archival density and publish reproducible designs.
 
-- Run the density matrix at 5,000, 10,000 and 15,000 characters per frame on CMS 20 II, Pan F Plus 50 and Delta 100.
+- Run the density matrix at 5,000, 10,000 and 15,000 characters per frame (and higher if legible) on CMS 20 II, Pan F Plus 50 and Delta 100, in white and green.
+- The Waveshare 1620 × 1080 crop has a theoretical capacity of ~12,500 characters at 10 × 14 px and ~18,200 at 8 × 12 px cells, before margins.
 - Evaluate with loupe and scanner; publish results with full settings.
-- Improve optics, alignment or OLED choice based on results.
+- Improve optics, alignment, glare control or rendering (white vs green) based on results.
 - Publish FreeCAD and STEP files for sled, carrier, baffle and rail mounts.
 - Write the archive format notes: frame headers, checksums, index frames and volume structure.
 

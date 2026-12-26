@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """OpenFilmText focus and resolution calibration chart generator.
 
+By default the chart is generated for the Waveshare 5.5" HDMI AMOLED
+(SKU 16103): a 1920x1080 canvas with the chart drawn inside a centred
+1620x1080 (3:2) active area, framed by a 3:2 border, and black pillarboxes
+(150 px) on the left and right so it can be shown 1:1 fullscreen over HDMI.
+Use ``--preset spi-2x3`` or explicit ``--width/--height`` for other sizes.
+
 Generates a high-contrast PNG containing:
 
 * an alignment border and centre cross,
@@ -197,11 +203,21 @@ def generate(args) -> Image.Image:
     return img
 
 
+COLORS = {"white": (255, 255, 255), "green": (0, 255, 0)}
+
+
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Generate an OpenFilmText focus/resolution calibration chart PNG.")
+    p = argparse.ArgumentParser(description="Generate an OpenFilmText focus/resolution calibration chart PNG. "
+                                            "Default: Waveshare 5.5 inch HDMI AMOLED, 1920x1080 with centred 1620x1080 3:2 area.")
     p.add_argument("-o", "--output", default="output/calibration_chart.png", help="output PNG path")
-    p.add_argument("--width", type=int, default=512, help="chart width in pixels (default: 512)")
-    p.add_argument("--height", type=int, default=768, help="chart height in pixels (default: 768)")
+    p.add_argument("--preset", choices=["waveshare-5.5", "spi-2x3", "custom"],
+                   help="display preset (default: waveshare-5.5; 'custom' if --width/--height is given)")
+    p.add_argument("--width", type=int, default=None,
+                   help="chart width in pixels (custom size; spi-2x3 default: 512)")
+    p.add_argument("--height", type=int, default=None,
+                   help="chart height in pixels (custom size; spi-2x3 default: 768)")
+    p.add_argument("--color", choices=sorted(COLORS), default="white",
+                   help="chart colour on black: white (255,255,255) or green (0,255,0) (default: white)")
     p.add_argument("--pitches", default="1,2,3,4,6,8", help="bar widths in pixels for line-pair groups")
     p.add_argument("--text-sizes", default="6,7,8,9,10,12,14,16,20,24",
                    help="font sizes in pixels for the micro-text ladder")
@@ -211,20 +227,71 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
+def resolve_preset(args) -> str | None:
+    size_given = args.width is not None or args.height is not None
+    if args.preset is None:
+        args.preset = "custom" if size_given else "waveshare-5.5"
+    if args.preset == "waveshare-5.5":
+        if size_given:
+            return "--width/--height cannot be combined with --preset waveshare-5.5"
+        args.width, args.height = 1620, 1080
+        args.canvas = (1920, 1080)
+    else:
+        if args.width is None:
+            args.width = 512
+        if args.height is None:
+            args.height = 768
+        args.canvas = None
+    return None
+
+
+def colorize(img, args):
+    colour = COLORS[args.color]
+    if args.invert:
+        bg, fg = colour, (0, 0, 0)
+    else:
+        bg, fg = (0, 0, 0), colour
+    rgb = Image.new("RGB", img.size, bg)
+    rgb.paste(Image.new("RGB", img.size, fg), mask=img)
+    if not args.canvas:
+        return rgb
+    canvas = Image.new("RGB", args.canvas, (0, 0, 0))
+    ox = (args.canvas[0] - img.size[0]) // 2
+    oy = (args.canvas[1] - img.size[1]) // 2
+    canvas.paste(rgb, (ox, oy))
+    # Emphasise the 3:2 active-area border on the canvas edge of the crop.
+    d = ImageDraw.Draw(canvas)
+    d.rectangle([ox, oy, ox + img.size[0] - 1, oy + img.size[1] - 1], outline=fg, width=2)
+    return canvas
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
+    err = resolve_preset(args)
+    if err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     if args.width < 64 or args.height < 64:
         print("error: --width and --height must be >= 64", file=sys.stderr)
         return 2
     try:
         img = generate(args)
+        # generate() applies invert itself on the 'L' image; undo that here so that
+        # colorize() is the single place that handles inversion.
+        if args.invert:
+            img = Image.eval(img, lambda v: 255 - v)
+        img = colorize(img, args)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out)
-    print(f"calibration chart written: {out} ({img.size[0]}x{img.size[1]} px, mode {img.mode})")
+    extra = ""
+    if args.canvas:
+        extra = f", centred {(args.canvas[0] - args.width) // 2} px black pillarboxes, 3:2 active area {args.width}x{args.height}"
+    print(f"calibration chart written: {out} ({img.size[0]}x{img.size[1]} px, mode {img.mode}, "
+          f"preset {args.preset}, colour {args.color}{extra})")
     return 0
 
 

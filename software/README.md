@@ -18,36 +18,63 @@ Python 3.9 or newer is recommended.
 
 | Path | Purpose |
 |---|---|
-| `renderer/render_frame.py` | Paginates a UTF-8 text file into film-frame PNGs for the OLED grid |
+| `renderer/render_frame.py` | Paginates a UTF-8 text file into film-frame PNGs for the display |
 | `sequencer/sequencer.py` | Exposure state machine with dry-run backend and JSON run log |
 | `calibration/generate_test_chart.py` | Focus / resolution calibration chart |
 | `requirements.txt` | Python dependencies |
 
+## Display presets
+
+| Preset | Output | Use |
+|---|---|---|
+| `waveshare-5.5` (**default**) | 1920 × 1080 RGB PNG; text in a centred **1620 × 1080** (3:2) active region; 150 px black pillarboxes left and right | Waveshare 5.5" HDMI AMOLED (SKU 16103), shown 1:1 fullscreen over HDMI without stretching |
+| `spi-2x3` | 512 × 768 PNG, 2 × 3 tiles of 256 × 256 px | Fallback tiled monochrome SPI PMOLED grid (e.g. SSD1322 / SH1122) |
+| `custom` | `cols * tile-w` by `rows * tile-h` | Any tiled grid via `--cols/--rows/--tile-w/--tile-h` (giving any of these selects `custom` automatically) |
+
 ## Renderer
 
 ```bash
-python3 software/renderer/render_frame.py text.txt \
-    --output output/frames \
-    --cols 2 --rows 3 --tile-w 256 --tile-h 256 \
-    --font-size 12 --margin 6 \
-    --checksum --tiles
+# Waveshare 5.5" HDMI AMOLED (default preset), white text on black
+python3 software/renderer/render_frame.py text.txt --output output/frames --font-size 12 --checksum
+
+# Pure green (0,255,0) text for green-channel exposure tests on panchromatic B&W film
+python3 software/renderer/render_frame.py text.txt --output output/frames_green --color green --checksum
+
+# Draw a thin border around the 3:2 active region (alignment aid)
+python3 software/renderer/render_frame.py text.txt --output output/frames_border --active-border --max-frames 1
+
+# Fallback: tiled 2x3 SPI PMOLED grid, with per-tile PNGs
+python3 software/renderer/render_frame.py text.txt --preset spi-2x3 \
+    --output output/frames_spi --font-size 12 --margin 6 --checksum --tiles
+
+# Custom tiled grid
+python3 software/renderer/render_frame.py text.txt --cols 2 --rows 2 --tile-w 256 --tile-h 256 --output output/frames_custom
 ```
 
 Features:
 
-- Composite image size is `cols * tile-w` by `rows * tile-h` pixels.
-- Text is laid out **per tile** with an inner margin, so characters never cross the physical gaps between OLED modules. Tiles are filled left to right, top to bottom.
+- Default output is a 1920 × 1080 RGB image for the Waveshare HDMI AMOLED. The 3:2 active region is 1620 × 1080 px, centred, with black pillarboxes of 150 px on each side.
+- `--color white` (default) draws pure white `(255,255,255)`; `--color green` draws pure green `(0,255,0)`, both on true black `(0,0,0)`.
+- Default margin is 24 px for `waveshare-5.5` and 6 px for tiled presets; override with `--margin`.
+- For tiled presets, text is laid out **per tile** with an inner margin, so characters never cross the physical gaps between OLED modules. Tiles are filled left to right, top to bottom.
 - Header band on the top row: `FRAME 0001/0012` plus optional `--title`.
 - Footer band on the bottom row: character count, and with `--checksum` a short SHA-256 of the frame content and of the whole document.
 - Corner alignment fiducials (disable with `--no-fiducials`).
-- Optional per-tile PNGs (`--tiles`) written to `<output>/tiles/`, one image per OLED module, named `frame_NNNN_tile_rRcC.png`.
+- Optional per-tile PNGs (`--tiles`) written to `<output>/tiles/`, one image per OLED module, named `frame_NNNN_tile_rRcC.png`. For `waveshare-5.5` this writes the 1620 × 1080 active region without pillarboxes.
 - Wrapping: `--wrap word` (default), `--wrap char`, or `--wrap none`.
 - Font: `--font path.ttf`; if missing, falls back to DejaVu Sans Mono / Liberation Mono / Menlo / Consolas, then to Pillow's built-in font.
-- White text on black by default; `--invert` for black on white.
+- `--invert` renders black text on a white (or green) background inside the active area; pillarboxes stay black.
 
 Output files: `frame_0001.png`, `frame_0002.png`, ...
 
-The renderer prints the font used, tile capacities and the number of frames written.
+The renderer prints the preset, colour, font used, tile capacities and the number of frames written.
+
+### Showing frames on the Waveshare 5.5" HDMI AMOLED (Raspberry Pi)
+
+- The panel's EDID reports **portrait 1080 × 1920** by default. Configure Raspberry Pi OS to output **landscape 1920 × 1080** (rotate the output by 90°/270° in the screen configuration, or with the rotation option appropriate for your OS release) and check the result.
+- Display the PNG **fullscreen at 1:1** with scaling disabled, so one image pixel equals one panel pixel. Any scaling or "fit to screen" option will blur the text.
+- Disable screen blanking / power saving during a run.
+- HDMI is driver-free on the Raspberry Pi; power the panel with 5 V via Micro-USB.
 
 ## Sequencer
 
@@ -76,11 +103,18 @@ Exit codes: 0 success, 1 runtime error, 2 invalid arguments/input, 3 roll capaci
 ## Calibration chart
 
 ```bash
-python3 software/calibration/generate_test_chart.py \
-    --output output/calibration_chart.png --width 512 --height 768
+# Default: Waveshare 5.5" HDMI AMOLED, 1920x1080 with centred 1620x1080 3:2 active area
+python3 software/calibration/generate_test_chart.py --output output/calibration_chart.png
+python3 software/calibration/generate_test_chart.py --output output/calibration_chart_green.png --color green
+
+# Fallback tiled SPI grid (512x768), or any custom size
+python3 software/calibration/generate_test_chart.py --preset spi-2x3 --output output/calibration_chart_spi.png
+python3 software/calibration/generate_test_chart.py --width 512 --height 768 --output output/calibration_chart_custom.png
 ```
 
-The chart contains an alignment border, corner and centre crosshairs, vertical and horizontal line-pair bar groups (bar widths configurable with `--pitches`), a micro-text size ladder (`--text-sizes`) with easily confused characters, and a radial star for astigmatism checks. Match `--width` and `--height` to the pixel size of your OLED grid composite.
+By default the chart is drawn inside the centred 1620 × 1080 (3:2) active area of a 1920 × 1080 canvas, with a border around the 3:2 area and black pillarboxes on the left and right. `--color green` draws the chart in pure green `(0,255,0)`. Giving `--width`/`--height` selects a custom size.
+
+The chart contains an alignment border, corner and centre crosshairs, vertical and horizontal line-pair bar groups (bar widths configurable with `--pitches`), a micro-text size ladder (`--text-sizes`) with easily confused characters, and a radial star for astigmatism checks. For custom sizes, match `--width` and `--height` to the pixel size of your display composite.
 
 ## Generated files
 
