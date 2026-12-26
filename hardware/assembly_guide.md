@@ -1,6 +1,6 @@
 # Assembly guide
 
-Mechanical assembly of the OpenFilmText optical bench. This guide describes the planned design; adapt dimensions to your camera, lens and display. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**; notes for the optional tiled SPI PMOLED fallback are marked as such. See [BOM.csv](BOM.csv) for parts and [cad/README.md](cad/README.md) for planned CAD models.
+Mechanical assembly of the OpenFilmText optical bench. This guide describes the planned design; adapt dimensions to your camera, lens and display. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**; notes for the optional tiled SPI PMOLED fallback are marked as such. See [BOM.csv](BOM.csv) for parts and [cad/README.md](cad/README.md) for the CAD models and drawings.
 
 ## 1. Tools and preparation
 
@@ -11,7 +11,7 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 
 ## 2. Build and square the 2020 bench
 
-1. Cut or obtain two straight 2020 rails of equal length (about 1000 mm; longer for long focal lengths and strong reduction). Check straightness against a steel ruler; reject bowed profiles.
+1. Cut or obtain two straight 2020 rails of equal length. For the Canon New FD 100 mm f/4 Macro at the 1:2.86 reduction, use **700 mm** rails (650-750 mm is acceptable): the thin-lens film-to-screen track is about 521 mm, and the real lens needs a few centimetres more, so 700 mm leaves room for the sled, the carrier base and focusing. Use longer rails only for longer focal lengths or stronger reduction. Check straightness against a steel ruler; reject bowed profiles.
 2. Lay the rails parallel on the table. Join them with three cross members (near both ends and in the middle) using corner brackets and M5 T-nuts.
 3. **Square the frame:** measure both diagonals between opposite corners of the rail ends. Adjust until the diagonals are equal (within ~0.5 mm) and the rails are parallel along their length.
 4. Tighten brackets gradually in a cross pattern, re-checking diagonals after tightening.
@@ -20,7 +20,7 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 
 ## 3. Camera sled
 
-1. Mount the sliding sled plate on the rails. It should move smoothly but without play; use shims or adjustable guides if needed.
+1. Mount the sliding sled plate on the rails (printed part: [cad/camera_sled_2020.scad](cad/camera_sled_2020.scad); its underside ribs ride in the rail slots and the rear lip is the rotation reference). It should move smoothly but without play; use shims or adjustable guides if needed.
 2. Attach the macro focusing rail to the sled, aligned with the bench axis.
 3. Mount the camera on the focusing rail using the 1/4"-20 tripod socket (or quick-release plate).
 4. **Align the camera axis with the bench axis:** the lens optical axis should be parallel to the rails and centred on the future display centre. Sight along the bench or use a laser pointer mounted temporarily in place of the lens.
@@ -34,7 +34,7 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 > **CRITICAL — screw length:** the panel has M2.5 mounting holes. According to the Waveshare wiki, mounting screws **MUST NOT exceed M2.5 × 4 mm**. Longer screws will damage the AMOLED panel. Measure every screw before use, and include the thickness of any washer, standoff or plate that the screw passes through when judging how far it enters the panel.
 
 1. Check the panel outline: 140.4 × 74.76 mm, 4.8 mm thick (AMOLED + PCB), 11 mm with the HDMI holder. Active area 121.8 × 68.7 mm.
-2. Prepare a flat carrier plate with clearance holes or standoffs matching the panel's M2.5 hole positions. Prefer a mounting method where the screw length inside the panel is known and ≤ 4 mm (for example, thin plate + short screws, or standoffs that limit penetration).
+2. Prepare a flat carrier plate with clearance holes or standoffs matching the panel's M2.5 hole positions (printed part: [cad/waveshare_16103_carrier.scad](cad/waveshare_16103_carrier.scad), drawing [cad/drawings/waveshare_16103_carrier_drawing.png](cad/drawings/waveshare_16103_carrier_drawing.png)). Prefer a mounting method where the screw length inside the panel is known and ≤ 4 mm (for example, thin plate + short screws, or standoffs that limit penetration).
 3. Handle the panel by its edges; do not press on the glass or PCB.
 4. Fit the M2.5 screws loosely first, check that the panel sits flat without bending, then tighten gently and evenly. Do not force or overtighten.
 5. Mount the panel in **landscape** orientation (1920 × 1080).
@@ -50,6 +50,19 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 1. Support the carrier on three adjustment screws arranged in a triangle, with springs holding the plate against the screw tips. Two screws control tip and tilt; all three together control distance if desired (otherwise use the sled).
 2. Mount the carrier assembly on the rails at the calculated object distance (see [../docs/optical_setup.md](../docs/optical_setup.md)).
 3. Route display cables behind the plate and secure them with clips.
+
+### 4.4 Optical-axis height alignment
+
+The display centre must sit on the camera optical axis. In the CAD parts the height of the optical axis above the top of the 2020 rails is `camera_optical_axis_z + sled_thickness`, where `camera_optical_axis_z` is the height from the bottom of the AE Motor Drive FN to the lens centre. Canon does not publish this height, so measure it on your unit and set it in [cad/params.scad](cad/params.scad) before printing the carrier. The carrier then places the centre of the panel (and of the 3:2 crop) at that height automatically.
+
+1. Measure `camera_optical_axis_z`: stand the camera with the AE Motor Drive FN on a flat surface, and measure vertically from that surface to the centre of the lens front. Record the value.
+2. Print the carrier with that value, mount it, and fit the panel with M2.5 x 4 mm screws only.
+3. Fit the FN-AD or FN-PD focusing screen (laser matte with grid) if available. Display the calibration chart with its centre cross.
+4. Look through the viewfinder and check that the chart centre cross lies on the centre of the screen grid, and that the chart edges are parallel to the grid lines. Shift the carrier sideways on its M5 base slots for left/right centring.
+5. If the chart centre is consistently above or below the grid centre, re-measure `camera_optical_axis_z`; small vertical errors can be corrected with thin shims under the carrier base or under the sled, and the correction recorded.
+6. Check that the imaged 3:2 crop is centred in the viewfinder frame, then lock the M5 screws.
+
+See [cad/drawings/optical_bench_layout.png](cad/drawings/optical_bench_layout.png) for the side and top layout, distances and axis height.
 
 ## 5. Coplanar alignment (mirror trick)
 
@@ -71,7 +84,7 @@ Goal: film plane and display plane parallel.
 
 ## 7. Stray-light baffling and glare control
 
-1. Build a shroud between the display and the lens, and between the lens and camera if there are gaps (bellows).
+1. Fit the printed light-shroud collar ([cad/light_shroud_collar.scad](cad/light_shroud_collar.scad)) to the carrier with 4x M3 screws, then build a shroud between the collar and the lens, and between the lens and camera if there are gaps (bellows).
 2. Line the inside with matte black flocking; avoid shiny black plastic.
 3. Cover reflective metal parts near the optical path with matte black tape or paint.
 4. Darken the room during exposure. Check for light leaks by exposing a frame with the display showing all black; the negative should remain clear (base density only).
