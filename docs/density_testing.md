@@ -101,7 +101,7 @@ Test variables:
    ```
 3. Align and focus the system (see [optical_setup.md](optical_setup.md)).
 4. Expose the calibration chart and test pages across the matrix. Keep a written log mapping frame numbers to settings.
-5. Develop the film consistently.
+5. Develop the film consistently, following the datasheet recipes and archival fixing, washing and storage steps in [film_processing.md](film_processing.md). Record developer, dilution, temperature, time and agitation for every roll.
 6. Evaluate each frame.
 
 ## 5. Evaluation
@@ -132,6 +132,8 @@ Use a table like:
 | Frame | Film | Density | Colour | Lens | Aperture | Exposure | Display brightness | Loupe | Grade | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | 01 | CMS 20 II | 2,000 | white | 100 mm macro | f/8 | 1/4 s | medium | 10× | – | – |
+
+For diagnosing exposure, development, fog and drying defects on the developed negatives, see [film_processing.md](film_processing.md#inspection).
 
 ## 6. Common failure modes
 

@@ -101,9 +101,9 @@ Details: [docs/optical_setup.md](docs/optical_setup.md) and [docs/density_testin
 3. **Calibrate.** Photograph the calibration chart (`generate_test_chart.py`) and test frames; check focus across the whole frame, exposure and legibility with a loupe or scanner.
 4. **Load film.** Load a fresh roll in darkness as usual; note film stock, developer and date in the archive log.
 5. **Expose.** In the default dark-shroud mode the sequencer blanks the AMOLED, opens the shutter in B (Bulb) through the optocoupler, waits for mirror vibration to settle, shows the frame for the chosen exposure time, blanks the display again, closes the shutter, and the AE Motor Drive FN advances the film. `--mode shutter-timed` keeps the older sequence where the camera's shutter speed controls the exposure.
-6. **Process.** Develop the film according to the stock's instructions (CMS 20 II requires its dedicated developer for full resolution).
+6. **Process.** Develop, fix, wash and dry the film according to the stock's datasheet; see [docs/film_processing.md](docs/film_processing.md) (CMS 20 II requires its dedicated Adotech IV developer for its characteristic results).
 7. **Verify.** Inspect frames with a loupe or high-resolution scan; check frame numbers and checksums; record results.
-8. **Store.** Cut, sleeve and store negatives in archival conditions (cool, dry, dark), with a written index.
+8. **Store.** Cut, sleeve and store negatives in archival conditions (cool, dry, dark), with a written index; see [docs/film_processing.md](docs/film_processing.md#5-drying-cutting-inspection-and-archival-storage).
 
 ## Quickstart (Python tools)
 
@@ -168,6 +168,7 @@ OpenFilmText/
     ├── optical_setup.md
     ├── density_testing.md
     ├── camera_compatibility.md
+    ├── film_processing.md
     └── prototype_roadmap.md
 ```
 
