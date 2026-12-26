@@ -15,6 +15,7 @@ Later assemblies (3-point kinematic tip/tilt stage, full shroud tube, rail feet,
 | [`drawings/optical_bench_layout.svg`](drawings/optical_bench_layout.svg), [`.png`](drawings/optical_bench_layout.png) | Side and top view of the 700 mm bench with sled, camera, lens, shroud and carrier, with the thin-lens distances and the optical-axis height. |
 | [`drawings/waveshare_16103_carrier_drawing.svg`](drawings/waveshare_16103_carrier_drawing.svg), [`.png`](drawings/waveshare_16103_carrier_drawing.png) | Dimensioned front view and side section of the carrier: module outline, active area, 3:2 crop, mounting holes, cable notches, M3 collar holes, base bracket and the M2.5 x 4 mm screw-depth detail. |
 | [`drawings/make_drawings.py`](drawings/make_drawings.py) | Regenerates the drawings (Python 3, matplotlib, cairosvg). |
+| [`stl/`](stl/) | Pre-exported STL meshes (`waveshare_16103_carrier.stl`, `light_shroud_collar.stl`, `camera_sled_2020.stl`) built from the default `params.scad` (`camera_optical_axis_z = 70.0` mm placeholder). Re-export after measuring your unit. |
 
 ## Optical geometry used for the layout
 
@@ -90,7 +91,6 @@ Preview: `openscad waveshare_16103_carrier.scad`. Each file prints its key deriv
 | 4 | M5 x 12 mm screw + M5 T-nut for 2020 | Camera sled locking slots |
 | 1 | 1/4"-20 tripod screw, length to suit the sled and counterbore | AE Motor Drive FN tripod socket |
 
-The BOM lists 4 M2.5 screws; the panel has 8 standoffs, so use 8.
 
 ## Planned assemblies (not yet modelled)
 

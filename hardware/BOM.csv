@@ -1,5 +1,5 @@
 item,category,part_description,qty,est_unit_cost_eur,spec_notes,example_source
-OFT-001,Bench,2020 aluminium extrusion rail 1000 mm (black anodized),2,9.00,"ROUGH ESTIMATE. Straight V-slot or T-slot 2020 profile; check straightness with a ruler",Aluminium profile supplier / generic
+OFT-001,Bench,2020 aluminium extrusion rail 700 mm (black anodized),2,7.50,"ROUGH ESTIMATE. Straight V-slot or T-slot 2020 profile; 700 mm recommended (650-750 mm; 1000 mm also works) for FD 100mm f/4 Macro at 1:2.86; check straightness with a ruler",Aluminium profile supplier / generic
 OFT-002,Bench,2020 aluminium extrusion cross member 300 mm,3,3.50,"ROUGH ESTIMATE. Keeps the two rails parallel and square",Aluminium profile supplier / generic
 OFT-003,Bench,2020 corner bracket with screws (inside or cast angle),12,1.20,"ROUGH ESTIMATE. For joining cross members to rails",Generic
 OFT-004,Bench,M5 T-nut for 2020 profile (drop-in or slide-in),60,0.15,"ROUGH ESTIMATE. Spring ball drop-in T-nuts are convenient",Generic
@@ -17,7 +17,7 @@ OFT-015,Display,"Waveshare 5.5"" HDMI AMOLED Display (SKU 16103, 1920x1080, HDMI
 OFT-016,Display,"Display carrier plate for Waveshare 5.5"" HDMI AMOLED (aluminium 3-5 mm, flat)",1,20.00,"ROUGH ESTIMATE. Must be flat; holds the single panel by its M2.5 holes using M2.5 screws no longer than 4 mm (see OFT-041); sized for module outline 140.4x74.76 mm. For the optional tiled SPI fallback, adapt for coplanar 2x3 modules",DIY / machine shop
 OFT-017,Display,M3 fine-thread adjustment screws and springs for 3-point kinematic mount,3,2.50,"ROUGH ESTIMATE. Tip/tilt adjustment",Generic
 OFT-018,Display,Short right-angle HDMI / Micro-HDMI cable + 5 V USB power cable (Micro-USB) for the AMOLED,1,10.00,ROUGH ESTIMATE. Replaces 6x SPI ribbon cables. Right-angle plugs keep the cable close to the panel; route away from the optical path. Power the panel from a stable 5 V source (250-650 mA depending on content),Generic
-OFT-041,Display,"M2.5 screws, length 4 mm MAXIMUM, for Waveshare 16103 mounting holes",4,0.20,ROUGH ESTIMATE. CRITICAL: screws must not exceed M2.5x4 mm; longer screws will damage the AMOLED panel. Account for carrier plate / standoff thickness when choosing length,Generic
+OFT-041,Display,"M2.5 screws, length 4 mm MAXIMUM, for Waveshare 16103 mounting holes (8 standoffs)",8,0.20,ROUGH ESTIMATE. CRITICAL: screws must not exceed M2.5x4 mm; longer screws will damage the AMOLED panel. Waveshare 16103 has 8x M2.5 standoffs; carrier plate leaves a 1.6 mm web so a 4 mm screw engages 2.4 mm,Generic
 OFT-019,Controller,Raspberry Pi 4 or 5 (or Raspberry Pi Zero 2 W),1,65.00,"ROUGH ESTIMATE. Rendering and sequencing",Electronics distributor
 OFT-020,Controller,ESP32 development board (OPTIONAL),1,8.00,"ROUGH ESTIMATE. Optional: shutter-trigger co-controller, or controller for the low-density SPI PMOLED fallback display; not needed for the primary HDMI AMOLED setup",Electronics distributor
 OFT-021,Controller,microSD card 32 GB,1,8.00,"ROUGH ESTIMATE. Offline storage of text and frames",Generic
