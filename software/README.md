@@ -206,3 +206,52 @@ On real hardware use --time-scale 1.0 so mirror-settle, exposure and advance wai
 If the run is aborted with Ctrl+C (SIGINT) or SIGTERM, the sequencer blanks the OLED and releases the shutter contact so the camera is not left in Bulb. The same cleanup runs on errors and normal exit.
 
 Access to /dev/fb0 and GPIO usually requires the video and gpio groups (sudo usermod -aG video,gpio $USER, then log in again).
+
+## Exposure bracketing
+
+Generate a first test roll with per-frame exposure times, white and green targets, and loupe-readable parameter headers:
+
+```bash
+python3 software/calibration/exposure_bracket.py --output output/bracket \
+    --film-stock "Adox CMS 20 II" --aperture "f/5.6" --frames 36 \
+    --ev-step 1/2 --colors white,green --font-sizes 8,10,12
+
+python3 software/sequencer/sequencer.py --manifest output/bracket/manifest.json \
+    --backend dry-run --state-file output/bracket/sequencer_state.json --log output/bracket/run.json
+```
+
+`manifest.json` stores each frame's `exposure_s`. `bracket_sheet.md` and `bracket_sheet.csv` are for loupe notes after development.
+
+## Archival pipeline
+
+```bash
+python3 software/archive_pipeline.py notes.txt chapter.md --title "Archive" \
+    --out-dir output/archive --frames-per-roll 36 --color white --exposure-s 1.0 --font-size 12
+
+# Shoot roll 1 (dry run here; use --backend rpi on the Raspberry Pi)
+python3 software/archive_pipeline.py notes.txt --out-dir output/archive --run-sequencer --backend dry-run --roll 1
+
+# After loading a fresh roll of film
+python3 software/archive_pipeline.py notes.txt --out-dir output/archive --run-sequencer --backend dry-run --roll 2
+
+# Or continue the next unfinished roll, resuming a partial roll from its checkpoint
+python3 software/archive_pipeline.py notes.txt --out-dir output/archive --run-sequencer --backend dry-run --resume
+```
+
+Frame 01 of every roll is a cover / roll index. Content frames start at frame 02 and carry `ROLL rr/tt | FR ff/nn | filename` plus a footer `SHA256:` prefix. Each `roll_XX/manifest.json` stores the full SHA-256 of that frame's UTF-8 text. `archive_index.json` lists the rolls.
+
+## Manifest, checkpoints and resume
+
+```bash
+python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manifest.json \
+    --backend dry-run --state-file output/archive/roll_01/sequencer_state.json
+
+python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manifest.json \
+    --backend dry-run --state-file output/archive/roll_01/sequencer_state.json --resume
+```
+
+`--exposure-s` sets the fallback exposure in seconds when a manifest frame has no `exposure_s`. After every completed frame the checkpoint is replaced atomically. `--resume` skips indices already listed in `completed_frames`.
+
+## Fonts
+
+See [fonts/README.md](fonts/README.md). If `--font` is omitted, a monospaced font is chosen in this order: JetBrains Mono, IBM Plex Mono, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono, Ubuntu Mono, FreeMono. Pillow's default font is used only if none of those is available.

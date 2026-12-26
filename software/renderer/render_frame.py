@@ -49,12 +49,31 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("Pillow is required: pip install -r software/requirements.txt")
 
-# Common monospace fonts on Linux, macOS and Windows, tried in order.
+# Open-source monospaced fonts, in priority order. Prefer faces with a
+# slashed/dotted zero and distinct 1 / l / I, which stay readable under a loupe.
+FONT_PRIORITY = [
+    "JetBrains Mono",
+    "IBM Plex Mono",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Noto Sans Mono",
+    "Ubuntu Mono",
+    "FreeMono",
+]
+
+# Static regular files first, then well-known locations (Linux, macOS, Windows).
 FALLBACK_FONTS = [
+    "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
+    "/usr/share/fonts/truetype/sand-box/google/JetBrains Mono/JetBrainsMono-VariableFont_wght.ttf",
+    "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-Regular.ttf",
+    "/usr/share/fonts/truetype/sand-box/google/IBM Plex Mono/IBMPlexMono-Regular.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
     "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
     "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+    "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
     "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
     "/Library/Fonts/DejaVuSansMono.ttf",
     "/System/Library/Fonts/Menlo.ttc",
@@ -64,8 +83,54 @@ FALLBACK_FONTS = [
 ]
 
 
+def _fc_match(family: str) -> str | None:
+    """Return a regular font file for a family via fontconfig, if available."""
+    import shutil
+    import subprocess
+    if not shutil.which("fc-match"):
+        return None
+    try:
+        out = subprocess.run(
+            ["fc-match", "-f", "%{file}\\n%{family}\\n%{style}", f"{family}:style=Regular"],
+            check=False, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = [ln.strip() for ln in out.stdout.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    path, families = lines[0], lines[1]
+    style = lines[2] if len(lines) > 2 else ""
+    if family.lower() not in families.lower():
+        return None
+    if style and "italic" in style.lower():
+        return None
+    if Path(path).suffix.lower() not in (".ttf", ".otf", ".ttc"):
+        return None
+    return path if Path(path).is_file() else None
+
+
+_FONT_CACHE: list[str] | None = None
+
+
+def discover_mono_fonts() -> list[str]:
+    """Installed open-source monospace fonts in FONT_PRIORITY order."""
+    global _FONT_CACHE
+    if _FONT_CACHE is not None:
+        return list(_FONT_CACHE)
+    found: list[str] = []
+    for family in FONT_PRIORITY:
+        hit = _fc_match(family)
+        if hit and hit not in found:
+            found.append(hit)
+    for cand in FALLBACK_FONTS:
+        if Path(cand).is_file() and cand not in found:
+            found.append(cand)
+    _FONT_CACHE = list(found)
+    return found
+
+
 def load_font(path: str | None, size: int):
-    """Load a TTF font; fall back to a system monospace font or Pillow's default.
+    """Load a TTF font; fall back to a discovered monospace font or Pillow's default.
 
     Returns (font, description).
     """
@@ -76,7 +141,7 @@ def load_font(path: str | None, size: int):
         else:
             print(f"warning: font '{path}' not found; falling back to a system monospace font",
                   file=sys.stderr)
-    candidates.extend(FALLBACK_FONTS)
+    candidates.extend(discover_mono_fonts())
     for cand in candidates:
         try:
             return ImageFont.truetype(cand, size), cand
