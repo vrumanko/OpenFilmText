@@ -137,3 +137,38 @@ collar_bolt_dz       = 44.0;
 lip_gap              = 0.6;    // clearance between panel outline and lip
 lip_w                = 3.0;    // lip width
 lip_h                = 2.0;    // lip height toward the camera
+
+// ---------------------------------------------------------------- Raspberry Pi 4B / 5 (electronics bracket)
+// [RPI-4]  Raspberry Pi 4 Model B mechanical drawing RP-008343-DS
+// [RPI-5]  Raspberry Pi 5 mechanical drawing RP-008347-DS
+// Both boards: outline 85 x 56 mm, four mounting holes 58 x 49 mm centre-to-centre,
+// hole centres 3.5 mm from the left, top and bottom edges (23.5 mm from the right / USB edge).
+// GPIO header runs along the top long edge; USB-C power + micro HDMI on the bottom edge (Pi 4)
+// or left edge / bottom edge (Pi 5); microSD on the left short edge.
+rpi_l                = 85.0;   // [RPI-4][RPI-5] board length (long edge, GPIO side)
+rpi_w                = 56.0;   // [RPI-4][RPI-5] board width
+rpi_hole_pitch_x     = 58.0;   // [RPI-4][RPI-5] mounting hole pitch along the long edge
+rpi_hole_pitch_y     = 49.0;   // [RPI-4][RPI-5] mounting hole pitch along the short edge
+rpi_hole_inset       = 3.5;    // [RPI-4][RPI-5] hole centre from left / top / bottom edge
+rpi_corner_r         = 3.0;    // [RPI-4] corner radius
+rpi_standoff_h       = 5.0;    // [DESIGN] standoff height so underside solder joints clear the plate
+rpi_standoff_od      = 6.0;    // [DESIGN] M2.5 boss outer diameter
+rpi_hole_d           = 2.9;    // M2.5 clearance
+
+// ---------------------------------------------------------------- OpenFilmText trigger PCB (electronics/kicad/openfilmtext_trigger)
+// Must match openfilmtext_trigger.kicad_pcb: 50.0 x 35.0 mm outline, 4x M3 holes at 42.0 x 27.0 mm pitch
+// (hole centres 4.0 mm from each edge).
+trig_pcb_l           = 50.0;   // [DESIGN] trigger PCB length
+trig_pcb_w           = 35.0;   // [DESIGN] trigger PCB width
+trig_hole_pitch_x    = 42.0;   // [DESIGN] M3 hole pitch, matches KiCad PCB
+trig_hole_pitch_y    = 27.0;   // [DESIGN] M3 hole pitch, matches KiCad PCB
+trig_standoff_h      = 5.0;    // [DESIGN] standoff height for THT solder joints
+trig_standoff_od     = 7.0;    // [DESIGN] M3 boss outer diameter
+trig_hole_d          = 3.4;    // M3 clearance
+
+// ---------------------------------------------------------------- electronics bracket on one 2020 rail (side mounted)
+elec_plate_t         = 5.0;    // [DESIGN] base plate thickness
+elec_flange_t        = 5.0;    // [DESIGN] vertical flange against the rail side
+elec_flange_h        = 24.0;   // [DESIGN] flange height above plate bottom
+elec_gap             = 10.0;   // [DESIGN] gap between RPi GPIO edge and trigger PCB J1 edge
+elec_margin          = 6.0;    // [DESIGN] plate margin around the boards

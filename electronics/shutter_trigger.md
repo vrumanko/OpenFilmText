@@ -156,3 +156,16 @@ Default sequencer settings: --backend rpi, --gpio-pin 17 (BCM 17 = physical pin 
 Polarity on the isolated side: the phototransistor conducts in one direction. Before connecting the motor drive, measure the open-circuit voltage and polarity of the 2.5 mm remote socket with a multimeter (DC volts). Connect collector (pin 4) to the positive contact and emitter (pin 3) to the negative contact. If the reading is 0 V or the polarity is unclear, do not guess: re-check with the multimeter, and use a reed relay if the input is not polarity-defined. See section 4 and [camera_pinouts.md](camera_pinouts.md).
 
 Software behaviour: the pin starts released (contact open). shutter_open() asserts the LED for Bulb; shutter_close() releases it. Aborting the sequencer (Ctrl+C / SIGINT, or SIGTERM) blanks the display and releases the contact so the Canon New F-1 is not left in Bulb.
+
+## 10. Trigger PCB (KiCad)
+
+A through-hole trigger board is in [`kicad/openfilmtext_trigger/`](kicad/openfilmtext_trigger/): 50.0 x 35.0 mm, 2 layers, 4x M3 mounting holes on a 42.0 x 27.0 mm pitch.
+
+- **J1**: 2-pin header to Raspberry Pi physical pin 11 (BCM17) and pin 9 (GND), through **R1** 330 ohm to the PC817 LED.
+- **R2** 1 kohm + **D1**: optional trigger indicator, in parallel with the optocoupler input branch (DNP allowed).
+- **U1**: PC817 / LTV-817 across a marked galvanic isolation boundary.
+- **JP1**: 2x2 polarity-select header. Both jumpers horizontal = straight (collector to TIP, emitter to SLEEVE); both jumpers vertical = swapped (collector to SLEEVE, emitter to TIP). Set it after the multimeter polarity check in section 4, without desoldering.
+- **J2**: 2.5 mm jack (Same Sky / CUI SJ1-2503A footprint, tip + sleeve wired, ring not connected). **VERIFY FOOTPRINT BEFORE FAB** if you use a different 2.5 mm jack.
+- **J3**: 2-pin 5.08 mm screw terminal in parallel with J2, for a bare-wire 2.5 mm remote cable.
+
+The matching 2020 rail bracket for the Raspberry Pi and this PCB is [`../hardware/cad/electronics_bracket_2020.scad`](../hardware/cad/electronics_bracket_2020.scad).
