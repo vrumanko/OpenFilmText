@@ -10,11 +10,24 @@
 //
 // Local coordinates: X along the rails, Y centred across the bench, Z = 0 at the rail top.
 //
-// Print: matte black PETG, flat top face down (guide ribs pointing up), 0.2 mm layers,
-// 4 perimeters, 40 % infill, no supports. The STL is exported with the ribs down, so flip it in the slicer.
+// print_orientation = true (default): exported ready for the slicer, standing on the flat
+//   rear end face (X = 0), where the rear reference lip is flush with the plate rear, so the
+//   110 mm plate rises vertically. Z_min = 0.
+//   Why not flat: ribs-down leaves the plate underside 1.8 mm above the bed between the ribs;
+//   top-down leaves the plate top 6 mm above the bed because the rear lip is 6 mm taller.
+//   Why the rear end rather than the front end: the rear face is 14 mm thick (plate + lip),
+//   the front face is only 8 mm, and the guide ribs start 7 mm from the rear but end 2 mm
+//   from the front. Standing on the rear, the rib ends are small downward faces 7 mm up.
+// print_orientation = false: bench assembly coordinates, ribs down to Z = -1.8.
+//
+// Print: matte black PETG, 0.2 mm layers, 4 perimeters, 40 % infill, no supports.
 //   openscad -o stl/camera_sled_2020.stl camera_sled_2020.scad
 
 include <params.scad>
+
+// true (default): ready-to-slice print orientation, grounded at Z = 0.
+// false: bench assembly coordinates (X along the rails, Z = 0 rail top).
+print_orientation = true;
 
 sled_w = rail_center_spacing + rail_size + 2 * sled_extra_y;
 guide_w = rail_slot_mouth - 0.4;   // rib fits the 6 mm slot mouth with sliding clearance. VERIFY ON UNIT
@@ -56,6 +69,14 @@ module sled() {
   }
 }
 
-sled();
+module sled_print() {
+  if (!print_orientation) sled();
+  else {
+    // Rear end face X = 0 onto the bed; +X becomes +Z, plate rises vertically.
+    rotate([0, -90, 0]) sled();
+  }
+}
+
+sled_print();
 
 echo(str("Sled size = ", sled_len, " x ", sled_w, " x ", sled_thickness, " mm"));

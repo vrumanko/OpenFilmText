@@ -33,14 +33,24 @@
 //   openscad -o stl/kinematic_tip_tilt_base.stl  -D 'part="base"' kinematic_tip_tilt_stage.scad
 //   openscad -o stl/kinematic_tip_tilt_plate.stl -D 'part="tilt"' kinematic_tip_tilt_stage.scad
 //
+// print_orientation = true (default): exported ready for the slicer, Z_min = 0.
+//   base: flat on the FRONT face of the fixed plate, rail foot pointing straight up (+Z),
+//         45 degree gussets sloping upward. Spring seats on the front face are 1.2 mm
+//         recesses opening onto the bed (small bridges). Nut access windows are vertical holes.
+//   tilt: lying flat with its FRONT face (carrier side) on the bed, centred near X = 0, Y = 0,
+//         so the nut traps and spring seats on the back face open upward.
+//   both: side-by-side preview; the tilt plate stays in front of the upright base.
+// print_orientation = false: bench assembly coordinates for the base; the tilt plate stays flat
+//   but is not re-centred.
+//
 // Print: matte black PETG/PLA, 0.2 mm layers, 4 perimeters, 40 % infill, no supports.
-//   base: foot bottom on the bed, fixed plate rising vertically; horizontal M3 holes are small (<= 8 mm).
-//   tilt: exported lying flat with its FRONT face (carrier side) on the bed, so the nut traps
-//         and spring seats on the back face open upward.
 
 include <params.scad>
 
 part = "both";
+// true (default): ready-to-slice print orientation, grounded at Z = 0.
+// false: bench assembly coordinates for the base.
+print_orientation = true;
 
 axis_z     = optical_axis_above_rail;
 x_tilt_f   = carrier_plate_t;                 // tilting plate front face against carrier back
@@ -151,8 +161,26 @@ module tilt_flat() {
   translate([0, 0, -x_tilt_f]) rotate([0, -90, 0]) kin_tilt();
 }
 
-if (part == "base") kin_base();
-else if (part == "tilt") tilt_flat();
+module kin_base_print() {
+  if (!print_orientation) kin_base();
+  else {
+    // Front face of the fixed plate (X = x_fixed_f) onto the bed; the foot behind it points up.
+    translate([0, 0, -x_fixed_f]) rotate([0, -90, 0]) kin_base();
+  }
+}
+
+module tilt_flat_print() {
+  if (!print_orientation) tilt_flat();
+  else {
+    // Centre the flat tilt plate near X = 0, Y = 0. Its assembly X span becomes print X.
+    // After rotate([0,-90,0]), assembly Z becomes -X, assembly X becomes +Z.
+    cx = (kin_plate_bot + kin_plate_top) / 2;
+    translate([cx, 0, 0]) tilt_flat();
+  }
+}
+
+if (part == "base") kin_base_print();
+else if (part == "tilt") tilt_flat_print();
 else {
   kin_base();
   translate([-kin_tilt_t - 30, 0, 0]) tilt_flat();

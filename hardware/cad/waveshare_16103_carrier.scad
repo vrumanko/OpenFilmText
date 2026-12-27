@@ -3,7 +3,16 @@
 // SPDX-License-Identifier: CERN-OHL-S-2.0
 // Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 //
-// Print: matte black PETG (or PLA), plate lying on its BACK face, 0.2 mm layers.
+// Print: matte black PETG (or PLA), 0.2 mm layers.
+//   print_orientation = true (default): exported ready for the slicer, Z_min = 0.
+//     without base: flat on the BACK face (X = carrier_plate_t), front lip upward.
+//       The back face is the flattest face; rear counterbores open upward.
+//     with base: flat on the FRONT locating lip (X = -lip_h), rail base foot upward.
+//       The back face cannot lie on the bed because the base and gussets are attached
+//       to it. The 2 mm front lip is the bed contact, so the plate front face is
+//       2 mm above the bed: that face is an unsupported overhang. No axis-aligned
+//       orientation of the carrier with its base is fully support-free.
+//   print_orientation = false: bench assembly coordinates.
 // Panel mounts on the FRONT face (-X), glass facing the camera (-X direction).
 // Panel is held by 8x M2.5 screws from the BACK into the panel's M2.5 standoffs.
 // CRITICAL: panel screws must not exceed M2.5x4 mm (Waveshare wiki).
@@ -16,6 +25,9 @@ include <params.scad>
 // false: plate only, for bolting the carrier back to kinematic_tip_tilt_stage.scad
 //   openscad -D carrier_include_base=false -o stl/waveshare_16103_carrier_no_base.stl waveshare_16103_carrier.scad
 carrier_include_base = true;
+// true (default): ready-to-slice print orientation, grounded at Z = 0.
+// false: bench assembly coordinates (X optical axis, Z up, Z = 0 rail top).
+print_orientation = true;
 
 axis_z    = optical_axis_above_rail;          // panel / crop centre height above rail top
 plate_w   = panel_w + 2 * carrier_margin_x;  // along Y
@@ -113,7 +125,19 @@ module pocket(b, depth) {
     cube([depth + 0.01, y1 - y0, (b[3] - b[2]) + 2 * pocket_clear]);
 }
 
-carrier();
+module carrier_print() {
+  if (!print_orientation) {
+    carrier();
+  } else if (carrier_include_base) {
+    // Front lip (X = -lip_h) onto the bed; +X (base) becomes +Z, so the foot points up.
+    translate([0, 0, lip_h]) rotate([0, -90, 0]) carrier();
+  } else {
+    // Back face (X = carrier_plate_t) onto the bed; front lip points up.
+    translate([0, 0, carrier_plate_t]) rotate([0, 90, 0]) carrier();
+  }
+}
+
+carrier_print();
 
 echo(str("Optical axis height above rail top = ", optical_axis_above_rail, " mm"));
 echo(str("Carrier plate bottom/top = ", plate_bot, " / ", plate_top, " mm"));
