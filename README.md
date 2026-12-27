@@ -1,141 +1,112 @@
 # OpenFilmText
 
 [![CI](https://github.com/vrumanko/OpenFilmText/actions/workflows/ci.yml/badge.svg)](https://github.com/vrumanko/OpenFilmText/actions/workflows/ci.yml)
+[![Software License: MIT](https://img.shields.io/badge/software-MIT-blue.svg)](LICENSE-SOFTWARE)
+[![Hardware License: CERN-OHL-S-2.0](https://img.shields.io/badge/hardware-CERN--OHL--S--2.0-green.svg)](LICENSE-HARDWARE)
 
 **Open-source analog 35 mm film text archival system using macro optics, a high-PPI AMOLED display, and a motorized, electrically triggered 35 mm camera. Expected archive lifespan can reach 500 years.**
 
 ![OpenFilmText optical bench concept illustration](docs/images/openfilmtext_concept.jpg)
 
-OpenFilmText is an air-gapped, human-readable archival *writer*. It photographs high-contrast monospaced text, rendered on a high-resolution display, onto standard 35 mm black-and-white kinofilm. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**: a single 1920 × 1080 panel whose centred 1620 × 1080 (3:2) area is imaged onto the film **without tile seams**. Each 24 × 36 mm frame is meant to hold several thousand characters, with a long-term target of **more than 10,000 loupe-readable characters per frame**.
+## Overview
 
-Unlike magnetic, optical or flash media, a developed silver-gelatin negative can be read with nothing more than light and magnification. OpenFilmText explores a low-cost, fully documented, open-hardware way to *write* such archives.
+OpenFilmText photographs high-contrast monospaced text rendered on a single high-PPI AMOLED panel onto standard 35 mm black-and-white silver-gelatin film. Every 24 × 36 mm frame is self-describing — carrying a frame header, alignment fiducials, and an optional SHA-256 checksum — and targets **>10,000 loupe-readable characters per frame**.
 
-### Expected archival lifespan and standards
+Unlike magnetic, optical, or flash media, a developed silver-gelatin negative requires no proprietary reader, firmware, or power to recover: light and an 8–10× loupe (or any camera/scanner) are enough. Everything runs locally and offline.
 
-Processed black-and-white silver-gelatin film is rated by **Life Expectancy (LE)** under **ISO 18901:2010** (minimum years of retrievable information when properly fixed, washed to low residual thiosulfate, and stored at 21 °C / 50 % RH):
+### Archival longevity & standards
 
-- **Up to 500 years (`LE-500`) — polyester (PET) base** (e.g. **Adox CMS 20 II**, 100 µm PET base): maximum ISO 18901 rating applies only to polyester-base film, stored at ≤ 21 °C and ≤ 50 % RH.
-- **Up to 100 years (`LE-100`) — cellulose-ester (acetate) base** (e.g. **Ilford Pan F Plus 50**, **Ilford Delta 100**): maximum ISO 18901 rating for cellulose-ester film; cooler/cold storage (≤ 2–7 °C at 30–50 % RH) is recommended for extended life to slow vinegar syndrome.
+Under **ISO 18901:2010**, properly fixed and archivally washed black-and-white silver-gelatin film is rated by **Life Expectancy (LE)** when stored at 21 °C / 50 % RH:
 
-Applicable archival standards:
+| Film base | ISO 18901 rating | Example stocks | Storage guidance |
+|---|---|---|---|
+| **Polyester (PET)** | **Up to 500 years (`LE-500`)** | Adox CMS 20 II (100 µm PET) | ≤ 21 °C, ≤ 50 % RH |
+| **Cellulose-ester (acetate)** | **Up to 100 years (`LE-100`)** | Ilford Pan F Plus 50, Ilford Delta 100 | ≤ 2–7 °C, 30–50 % RH recommended to slow vinegar syndrome |
 
-- **ISO 18901:2010** — *Imaging materials — Processed silver-gelatin-type black-and-white films — Specifications for stability* (LE-10 / LE-100 / LE-500 ratings, residual thiosulfate limits).
-- **ISO 18911:2010** — *Imaging materials — Processed safety photographic films — Storage practices* (temperature, relative humidity, handling, and inspection).
-- **ISO 18902** — *Imaging materials — Processed imaging materials — Albums, framing and storage materials* (photo-safe enclosure requirements: polyester, polypropylene, or polyethylene; no PVC or glassine).
-- **ISO 18916:2025** — *Imaging materials — Processed imaging materials — Photographic activity test (PAT) for enclosure materials*.
+Relevant standards: **ISO 18901:2010** (silver-gelatin stability & residual thiosulfate limits), **ISO 18911:2010** (storage conditions & handling), **ISO 18902** (photo-safe polyester/polypropylene/polyethylene enclosures — no PVC or glassine), and **ISO 18916:2025** (Photographic Activity Test for enclosures). Full developing, archival washing, and storage recipes are in [docs/film_processing.md](docs/film_processing.md).
 
-Processing recipes, archival washing sequences, and storage details are documented in [docs/film_processing.md](docs/film_processing.md).
+---
 
-> **Project status: early design / pre-prototype.** No density target has been validated on film yet. All density figures in this repository are calculated estimates and test targets, not measured results. See [docs/prototype_roadmap.md](docs/prototype_roadmap.md).
-
-## Goals
-
-- Build a rigid, repeatable optical bench that images a flat, high-resolution display onto a 24 × 36 mm film frame.
-- Reach several thousand, and ultimately >10,000, characters per frame that remain readable with a loupe (e.g. 8–10×).
-- Keep the system air-gapped: text is rendered locally and shown on a directly connected HDMI display; no network is required at any stage.
-- Keep the archive human-readable and self-describing: every frame carries a frame number, and optionally a short checksum of its content.
-- Publish everything openly: software under MIT, hardware and electronics documentation under CERN-OHL-S v2.
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    subgraph Controller["Controller (Raspberry Pi / ESP32)"]
-        R["Renderer<br/>text → frame PNGs"]
-        S["Sequencer<br/>exposure state machine"]
+    subgraph Controller["Raspberry Pi (air-gapped)"]
+        R["Renderer & Pipeline<br/>UTF-8 text → 1920×1080 PNGs"]
+        S["Sequencer<br/>dark-shroud state machine"]
         R --> S
     end
 
-    subgraph Bench["Optical bench (2020 aluminium extrusion)"]
-        G["Waveshare 5.5 inch HDMI AMOLED<br/>1920×1080, centred 1620×1080 3:2 area<br/>(fallback: tiled SPI PMOLED grid)"]
-        L["Canon New FD 100mm f/4 Macro"]
-        C["Canon New F-1<br/>+ AE Motor Drive FN"]
-        G -- "light" --> L -- "reduced image" --> C
+    subgraph Trigger["Isolated Trigger PCB"]
+        O["PC817 optocoupler<br/>→ 2.5 mm remote plug"]
     end
 
-    subgraph Trigger["Isolated camera interface"]
-        O["Optocoupler trigger<br/>(shutter release)"]
-        M["Motor advance<br/>(via motor drive)"]
+    subgraph Bench["2020 Aluminium Optical Bench"]
+        G["Waveshare 5.5″ HDMI AMOLED<br/>centred 1620×1080 (3:2) crop"]
+        L["Canon New FD<br/>100 mm f/4 Macro"]
+        C["Canon New F-1 +<br/>AE Motor Drive FN"]
+        G -- "light" --> L -- "1:2.86 image" --> C
     end
 
-    S -- "frame image (HDMI, 1920×1080)" --> G
-    S -- "GPIO" --> O
-    S -- "GPIO / sense" --> M
-    O -- "isolated contact closure" --> C
-    M -- "film advance" --> C
+    S -- "HDMI" --> G
+    S -- "GPIO (BCM 17)" --> O
+    O -- "galvanically isolated closure" --> C
 ```
 
-ASCII view of the optical path:
+1. **Paginate & render** — Convert UTF-8 text into 36-frame roll packs with a Roll Index cover frame, per-frame headers, corner fiducials, and SHA-256 checksums (`archive_pipeline.py` or `render_frame.py`).
+2. **Align & calibrate** — Square the display plane to the film plane with the 3-point kinematic stage (mirror method), then dial in focus and exposure with `generate_test_chart.py` and `exposure_bracket.py`.
+3. **Expose (dark-shroud mode)** — Because the Canon New F-1 has no mirror lock-up, the sequencer blanks the AMOLED to true black, opens the shutter in **B (Bulb)** through the optocoupler, waits for mirror vibration to decay, illuminates the frame for the exact exposure duration, blanks the display, and closes the shutter so the AE Motor Drive FN advances to the next frame. (Standard `--mode shutter-timed` is also supported.)
+4. **Develop** — Process and archivally wash the roll per stock datasheet ([docs/film_processing.md](docs/film_processing.md)).
+5. **Verify** — Inspect with an 8–10× loupe or run `verify_scan.py` on digitized negatives to check headers, SHA-256 digests, and character/word error rates against `manifest.json`.
+6. **Store** — Cut, sleeve in PAT-certified enclosures, and store cool, dry, and dark alongside a paper index.
 
-```
-   AMOLED DISPLAY (object plane)     LENS                 CAMERA (film plane)
-  ┌──┬─────────────────────┬──┐                       ┌──────────────────────┐
-  │  │                     │  │                       │   35 mm SLR body     │
-  │  │   1620×1080 px      │  │   )))   ┌───────┐ (((  │   ┌──────────────┐   │
-  │  │   3:2 active area   │  │ ──────► │ macro │ ───► │   │ 24×36 mm     │   │
-  │  │   ~103.0×68.7 mm    │  │         │FD 100│      │   │ film frame   │   │
-  │  │                     │  │         │  mm  │      │   └──────────────┘   │
-  └──┴─────────────────────┴──┘         └───────┘      │  + motor drive     │
-   ▐ = black pillarbox (150 px each side)              └──────────────────────┘
-   Waveshare 5.5" HDMI AMOLED, 1920×1080, parallel to film plane
-  ═══════════════════ 2020 extrusion optical rail ═══════════════════════════
-         ▲ controller: Raspberry Pi (HDMI out)
-         ▲ optocoupler shutter trigger + motor-advance sequencing
-```
+---
 
-## Design drawings and PCB preview
+## Reference hardware
 
-| Optical bench (700 mm 2020 rail) | Waveshare 5.5" AMOLED carrier plate |
+| Subsystem | Reference part | Key details | Docs |
+|---|---|---|---|
+| **Camera** | **Canon New F-1 + AE Motor Drive FN** | Motorized advance, **2.5 mm sub-miniature** remote socket (not Canon T3), 12× AA alkaline Battery Pack FN (no AA Ni-Cd), 6 V 4LR44 body battery. Compatible alternatives: Nikon F3 + MD-4, FM2/FE2 + MD-12, Olympus OM-2/OM-4 + MD-2. | [Camera compatibility](docs/camera_compatibility.md) |
+| **Lens** | **Canon New FD 100 mm f/4 Macro** | Native 1:2 without extension tubes, 0.45 m min focus, 52 mm filter thread, flat-field sharpness at f/5.6–f/8. Compact alternative: New FD 50 mm f/3.5 Macro. | [Optical setup](docs/optical_setup.md) |
+| **Display** | **Waveshare 5.5″ HDMI AMOLED (SKU 16103)** | 1920 × 1080 (~400 PPI, 0.0635 mm pitch), centred 3:2 crop **1620 × 1080 px** (~103.0 × 68.7 mm) with zero tile seams, 5 V Micro-USB. **Mounting screws must not exceed M2.5 × 4 mm.** Glossy glass requires a matte-black shroud. *(Optional fallback: tiled 2×3 SPI PMOLED via `--preset spi-2x3`.)* | [CAD & carrier](hardware/cad/README.md) |
+| **Optical bench** | **2020 aluminium extrusion frame** | 2× 700 mm parallel rails at 60 mm centre spacing (40 mm inner gap) bolted on top of 3× 300 mm under-rail cross members with 12× 90° cast L-brackets; 3D-printed camera sled, 3-point kinematic tip/tilt stage (±3°), and 52 mm shroud adapter. | [BOM](hardware/BOM.csv) · [Assembly guide](hardware/assembly_guide.md) |
+| **Controller** | **Raspberry Pi 4 / 5** | Fullscreen HDMI output (`fbdev` or `pygame`), GPIO trigger (BCM 17), offline storage. *(Optional ESP32 for SPI fallback.)* | [RPi display config](software/sequencer/rpi_config_waveshare16103.txt) |
+| **Shutter trigger** | **Custom 2-layer KiCad PC817 PCB** | Galvanically isolated optocoupler (6 mm creepage gap), 330 Ω input resistor, polarity jumper, 2.5 mm jack + parallel screw terminal. | [Trigger circuit](electronics/shutter_trigger.md) · [KiCad project](electronics/kicad/openfilmtext_trigger/README.md) |
+
+### Optical & density parameters
+
+| Parameter | Value |
+|---|---|
+| Film frame | 24 × 36 mm (864 mm²) |
+| Reproduction ratio | **1:2.86** (*m* ≈ 0.35×; 103.0 × 68.7 mm active crop → 36 × 24 mm film) |
+| Display pixel on film | ~22 µm |
+| Thin-lens geometry (100 mm) | Object distance *u* ≈ 386 mm, image distance *v* ≈ 135 mm, film-to-screen track ≈ 521 mm |
+| Working aperture | f/5.6–f/8 (balancing diffraction against field curvature) |
+| Required film resolution | ~20–30 lp/mm for ~0.25 × 0.35 mm character cells (well within Adox CMS 20 II / Pan F Plus 50 / Delta 100) |
+| Text rendering | Pure white `(255,255,255)` or pure green `(0,255,0)` on true black (green minimizes chromatic aberration on panchromatic B&W film) |
+| Raw grid capacity (1620 × 1080) | ~12,500 chars (10×14 px) · ~18,200 chars (8×12 px) · ~36,400 chars (6×8 px) before margins/header/footer |
+
+Full calculations and test methodology: [docs/optical_setup.md](docs/optical_setup.md) and [docs/density_testing.md](docs/density_testing.md).
+
+---
+
+## Design drawings & PCB
+
+All 7 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric OpenSCAD models verified in CI, and the KiCad 9 trigger PCB ([`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md)) ships with ERC/DRC-clean Gerbers and drill files.
+
+| Optical bench (700 mm 2020 rails) | Waveshare 5.5″ AMOLED carrier plate |
 |---|---|
 | ![Optical bench layout](hardware/cad/drawings/optical_bench_layout.png) | ![Waveshare 16103 carrier drawing](hardware/cad/drawings/waveshare_16103_carrier_drawing.png) |
 
-| 3-point kinematic tip/tilt stage & 52 mm adapter | Isolated PC817 shutter trigger PCB (KiCad) |
+| 3-point kinematic tip/tilt stage & 52 mm adapter | Isolated PC817 shutter trigger PCB (KiCad 9) |
 |---|---|
 | ![Kinematic stage and 52 mm adapter](hardware/cad/drawings/kinematic_and_shroud_adapter_drawing.png) | ![PC817 optocoupler trigger PCB](electronics/kicad/openfilmtext_trigger/docs/pcb_top.png) |
 
-## Recommended hardware
+---
 
-| Subsystem | Recommendation | Notes |
-|---|---|---|
-| Camera | **Canon New F-1 + AE Motor Drive FN** (locked choice) | Robust professional body, motorized advance, remote release through the drive's **2.5 mm sub-miniature remote socket** (not Canon T3). **No mirror lock-up**; mirror slap is avoided with the dark-shroud Bulb/display-timed exposure mode. Alternatives: Nikon F3 + MD-4, Nikon FM2/FE2 + MD-12, Olympus OM-2/OM-4 + Motor Drive 2. See [docs/camera_compatibility.md](docs/camera_compatibility.md). |
-| Lens | **Canon New FD 100mm f/4 Macro** (locked choice) | 5 elements in 3 groups, native 1:2 without extension tubes, 0.45 m minimum focus, 52 mm filter thread, flat-field sharpness at f/5.6–f/8, comfortable working distance at ~1:2.86 (m ≈ 0.35×). Alternative: Canon New FD 50mm f/3.5 Macro. |
-| Display (primary) | **Waveshare 5.5" HDMI AMOLED (SKU 16103)** | 1920 × 1080 RGB AMOLED, ~400 PPI (~0.0635 mm pixel pitch), active area 121.8 × 68.7 mm (16:9). Centred 3:2 crop **1620 × 1080 px** (~103.0 × 68.7 mm). HDMI, driver-free on Raspberry Pi; 5 V via Micro-USB. Self-emissive, true black, no tile seams. **Mounting screws must not exceed M2.5 × 4 mm.** Glossy glass cover needs a matte-black shroud. |
-| Display (fallback) | Tiled monochrome SPI PMOLED grid (e.g. SSD1322 / SH1122, 2×3) | Low-density or ESP32-only alternative; supported by the software preset `spi-2x3`. Modules must be mounted coplanar with minimal gaps. |
-| Controller | **Raspberry Pi** (rendering, HDMI output + sequencing); **ESP32** optional | The Pi renders frames and drives the AMOLED over HDMI; an ESP32 may act as an optional shutter-trigger co-controller or drive the SPI fallback. |
-| Bench | **2020 aluminium extrusion optical bench** | Two parallel 2020 rails with cross members, sliding camera sled and adjustable OLED carrier. |
-| Interface | **Optocoupler (PC817 / LTV-817) or reed relay** shutter trigger to a **2.5 mm remote plug** | Galvanic isolation between controller and vintage camera electronics. Measure open-circuit voltage and polarity with a multimeter before wiring. See [electronics/shutter_trigger.md](electronics/shutter_trigger.md). |
+## Software quickstart
 
-A sample parts list with rough cost estimates is in [hardware/BOM.csv](hardware/BOM.csv).
-
-## Optical and density summary
-
-- **Frame size:** 24 × 36 mm (864 mm²).
-- **Reproduction ratio (primary display):** the centred 3:2 crop of the Waveshare AMOLED is ~103.0 × 68.7 mm, so the magnification is *m* = 36.0 / 103.0 ≈ **0.35×**, i.e. a reduction of about **1:2.86**. One display pixel (~0.0635 mm) is imaged to about 22 µm on film.
-- **No tile seams:** a single panel means no gaps or coplanarity problems between modules.
-- **Character size on film:** for 10,000 characters on 864 mm² each character cell has about 0.086 mm², i.e. roughly 0.25 × 0.35 mm for a typical monospace cell aspect ratio.
-- **Resolution needed:** a character needs roughly 7–10 resolved line pairs across its height to be reliably legible. At ~0.35 mm cell height that is on the order of 20–30 lp/mm on film, well within the capability of fine-grain films and a good macro lens, but focus, alignment, vibration and film flatness become critical.
-- **Film:** high-resolution B&W stocks such as Adox CMS 20 II (datasheet: 800 lp/mm at 1000:1 contrast), Ilford Pan F Plus 50 and Ilford Delta 100.
-- **Aperture:** typically f/5.6–f/8, balancing diffraction against residual aberrations and field curvature.
-- **Alignment:** film plane and display plane must be parallel; otherwise one side of the frame goes out of focus.
-- **Vibration:** the Canon New F-1 has no mirror lock-up. In the default **dark-shroud** mode the shutter is opened in B (Bulb) while the AMOLED is pure black, mirror vibration is allowed to decay, and the exposure is timed by how long the frame is displayed.
-- **Glossy cover glass:** the AMOLED has a glossy toughened-glass cover. Use a matte-black shroud/baffle and eliminate off-axis stray light so that reflections of the lens, camera or surroundings do not reduce contrast.
-- **Text colour:** render pure white `(255,255,255)` or pure green `(0,255,0)` on true black. Pure green is worth testing on panchromatic B&W film because a single colour reduces the effect of lens chromatic aberration.
-- **Theoretical capacity** of the 1620 × 1080 crop, before margins, header and footer: ~18,200 characters at 8 × 12 px cells, ~36,400 at 6 × 8 px, ~12,500 at 10 × 14 px. Whether these are loupe-readable on film must be tested.
-
-Details: [docs/optical_setup.md](docs/optical_setup.md) and [docs/density_testing.md](docs/density_testing.md).
-
-## End-to-end archival workflow
-
-1. **Prepare text.** Normalize the source to UTF-8 plain text. Optionally compress or split large documents into volumes; keep an index.
-2. **Render frames.** `render_frame.py` paginates the text into one image per film frame, laid out for the display (by default a 1920 × 1080 HDMI frame with the centred 1620 × 1080 active area), with a frame-number header, optional short SHA-256 checksum footer and corner alignment fiducials.
-3. **Calibrate.** Photograph the calibration chart (`generate_test_chart.py`) and test frames; check focus across the whole frame, exposure and legibility with a loupe or scanner.
-4. **Load film.** Load a fresh roll in darkness as usual; note film stock, developer and date in the archive log.
-5. **Expose.** In the default dark-shroud mode the sequencer blanks the AMOLED, opens the shutter in B (Bulb) through the optocoupler, waits for mirror vibration to settle, shows the frame for the chosen exposure time, blanks the display again, closes the shutter, and the AE Motor Drive FN advances the film. `--mode shutter-timed` keeps the older sequence where the camera's shutter speed controls the exposure.
-6. **Process.** Develop, fix, wash and dry the film according to the stock's datasheet; see [docs/film_processing.md](docs/film_processing.md) (CMS 20 II requires its dedicated Adotech IV developer for its characteristic results).
-7. **Verify.** Inspect frames with a loupe or high-resolution scan; check frame numbers and checksums; record results.
-8. **Store.** Cut, sleeve and store negatives in archival conditions (cool, dry, dark), with a written index; see [docs/film_processing.md](docs/film_processing.md#5-drying-cutting-inspection-and-archival-storage).
-
-## Quickstart (Python tools)
+Install the Python tools (use `software/requirements-rpi.txt` on a Raspberry Pi for GPIO/display support):
 
 ```bash
 git clone https://github.com/vrumanko/OpenFilmText.git
@@ -143,95 +114,57 @@ cd OpenFilmText
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r software/requirements.txt
+```
 
-# 1. Render a text file into 1920x1080 film-frame PNGs for the Waveshare 5.5" HDMI AMOLED
-#    (default preset: centred 1620x1080 3:2 active area, black pillarboxes left/right)
-python3 software/renderer/render_frame.py my_text.txt \
+```bash
+# 1. Build a complete 36-frame archival roll (index cover frame + SHA-256 manifest)
+python3 software/archive_pipeline.py my_document.txt --output output/roll01 --font-size 12
+
+#    Or render frames directly (add --color green for green-channel B&W tests)
+python3 software/renderer/render_frame.py my_document.txt \
     --output output/frames --font-size 12 --checksum
 
-#    Same, but pure green text for green-channel exposure tests on B&W film
-python3 software/renderer/render_frame.py my_text.txt \
-    --output output/frames_green --color green --checksum
-
-#    Fallback: tiled 2x3 SPI PMOLED grid
-python3 software/renderer/render_frame.py my_text.txt \
-    --preset spi-2x3 --output output/frames_spi --font-size 12 --margin 6 --checksum --tiles
-
-# 2. Generate a focus / resolution calibration chart (default: 1920x1080, 3:2 active area)
+# 2. Generate focus/resolution calibration chart and an exposure-bracketing test roll
 python3 software/calibration/generate_test_chart.py --output output/calibration_chart.png
-python3 software/calibration/generate_test_chart.py --output output/calibration_chart_green.png --color green
+python3 software/calibration/exposure_bracket.py --output output/bracket_roll
 
-# 3. Run the exposure sequencer without hardware (dry run, default)
-#    Default mode is dark-shroud (Bulb, display-timed exposure)
-python3 software/sequencer/sequencer.py --frames-dir output/frames --dry-run \
-    --mode dark-shroud --mirror-settle-ms 750 --exposure-ms 1000 --post-blank-ms 100 \
-    --advance-dwell-ms 1000 --max-frames 36 --log output/run.json
+# 3. Run the exposure sequencer (default: dry-run in dark-shroud Bulb mode; supports --resume)
+python3 software/sequencer/sequencer.py \
+    --manifest output/roll01/manifest.json --state-file output/roll01/state.json --dry-run
 
-#    Alternative: camera shutter speed controls the exposure
-python3 software/sequencer/sequencer.py --frames-dir output/frames --dry-run --mode shutter-timed
+# 4. Verify digitized negative scans against the roll manifest (auto-inverts negatives; optional OCR)
+python3 software/verify_scan.py --manifest output/roll01/manifest.json --scans-dir output/scans
 ```
 
-All tools support `--help`.
+All CLI scripts support `--help`. See [software/README.md](software/README.md) for Raspberry Pi HDMI/GPIO flags, font selection ([software/fonts/README.md](software/fonts/README.md)), and test suite instructions (`pytest software/tests`).
 
-## Repository layout
+---
 
-```
-OpenFilmText/
-├── README.md
-├── LICENSE-SOFTWARE          MIT License (software)
-├── LICENSE-HARDWARE          CERN-OHL-S v2 (hardware & hardware documentation)
-├── hardware/
-│   ├── BOM.csv               Sample bill of materials (rough cost estimates)
-│   ├── assembly_guide.md     Mechanical assembly and alignment
-│   └── cad/README.md         Planned FreeCAD/STEP assemblies and conventions
-├── electronics/
-│   ├── shutter_trigger.md    Galvanically isolated shutter trigger
-│   ├── motor_advance.md      Motor drive sequencing and end-of-roll protection
-│   └── camera_pinouts.md     Remote-release connector conventions (verify before wiring!)
-├── software/
-│   ├── README.md
-│   ├── requirements.txt
-│   ├── renderer/render_frame.py
-│   ├── sequencer/sequencer.py
-│   └── calibration/generate_test_chart.py
-└── docs/
-    ├── optical_setup.md
-    ├── density_testing.md
-    ├── camera_compatibility.md
-    ├── film_processing.md
-    └── prototype_roadmap.md
-```
+## Repository map
 
-## Licensing
+| Path | Contents |
+|---|---|
+| [`hardware/BOM.csv`](hardware/BOM.csv) | Complete bill of materials with rough unit cost estimates |
+| [`hardware/assembly_guide.md`](hardware/assembly_guide.md) | 2020 bench build, optical-axis centring, and mirror-trick coplanar alignment |
+| [`hardware/cad/`](hardware/cad/README.md) | Parametric OpenSCAD sources (`params.scad`), 7 printable `.stl` meshes, and dimensioned drawings |
+| [`electronics/shutter_trigger.md`](electronics/shutter_trigger.md) | Optocoupler & reed-relay trigger circuits and Raspberry Pi 40-pin wiring |
+| [`electronics/motor_advance.md`](electronics/motor_advance.md) | Motor-drive timing and end-of-roll protection |
+| [`electronics/camera_pinouts.md`](electronics/camera_pinouts.md) | Remote-release connector pinouts and multimeter verification procedure |
+| [`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md) | KiCad 9 schematic, 2-layer THT PCB, BOM, and manufacturing Gerbers |
+| [`software/`](software/README.md) | Renderer, 36-frame archival pipeline, calibration/bracketing tools, RPi HDMI/GPIO sequencer, and scan verifier |
+| [`docs/optical_setup.md`](docs/optical_setup.md) | Thin-lens geometry, magnification, working distances, and diffraction limits |
+| [`docs/density_testing.md`](docs/density_testing.md) | Character density calculations and legibility evaluation protocol |
+| [`docs/camera_compatibility.md`](docs/camera_compatibility.md) | Supported 35 mm SLR bodies, motor drives, and macro lenses |
+| [`docs/film_processing.md`](docs/film_processing.md) | Datasheet-verified developing, fixing, archival washing, and ISO storage guide |
 
-This project is dual-licensed:
+---
 
-- **Software** (everything under `software/`): [MIT License](LICENSE-SOFTWARE), Copyright (c) 2026 Vladimir Rumanko.
-- **Hardware** (designs and documentation under `hardware/` and `electronics/`): [CERN Open Hardware Licence Version 2 – Strongly Reciprocal (CERN-OHL-S-2.0)](LICENSE-HARDWARE), Copyright (c) 2026 Vladimir Rumanko. Official text: <https://ohwr.org/cern_ohl_s_v2.txt>.
+## Safety, licensing & contributing
 
-Documentation outside those directories (e.g. `docs/` and this README) is available under CERN-OHL-S-2.0; code snippets in documentation may be reused under MIT.
+> **Electrical safety:** Never connect controller GPIO directly to a camera's remote terminal. Always measure open-circuit voltage and polarity with a multimeter first and wire through galvanic isolation — see [electronics/camera_pinouts.md](electronics/camera_pinouts.md).
 
-## Contributing
+**Dual license:**
+- **Software** (`software/`): [MIT License](LICENSE-SOFTWARE), Copyright (c) 2026 Vladimir Rumanko.
+- **Hardware & documentation** (`hardware/`, `electronics/`, `docs/`, and this README): [CERN-OHL-S-2.0](LICENSE-HARDWARE) ([official text](https://ohwr.org/cern_ohl_s_v2.txt)), Copyright (c) 2026 Vladimir Rumanko. Code snippets in documentation may be reused under MIT.
 
-Contributions are welcome: optical test results, camera compatibility reports, CAD models, electronics schematics and software improvements.
-
-1. Open an issue describing the change before large work.
-2. Fork the repository and create a feature branch.
-3. Keep documentation in English; include units (mm, ms) and state whether values are measured or estimated.
-4. For test results, record film stock, developer, lens, aperture, magnification, display type and evaluation method (loupe magnification or scanner resolution).
-5. Run the Python tools before submitting (`--help` and a dry run of the sequencer).
-6. By contributing, you agree that software contributions are licensed under MIT and hardware/documentation contributions under CERN-OHL-S-2.0.
-
-**Safety note:** never connect controller GPIO directly to a camera's remote terminal. Always verify open-circuit voltage and polarity with a multimeter first; see [electronics/camera_pinouts.md](electronics/camera_pinouts.md).
-
-## Next prototype steps
-
-1. Build the 2020 extrusion bench and camera sled; verify squareness and rigidity.
-2. Mount the Waveshare 5.5" HDMI AMOLED (M2.5 screws, **max 4 mm long**) and the Canon New FD 100mm f/4 Macro; display the calibration chart fullscreen and find best focus and aperture.
-3. Test coplanar alignment with the mirror method; measure corner-to-corner sharpness.
-4. Build and test the optocoupler trigger on the bench with a multimeter before connecting the camera.
-5. Align the panel parallel to the film plane, fit the matte-black shroud, render test frames (white and green); expose a first test roll.
-6. Develop, inspect with a loupe/scanner, and record legible character density per frame.
-7. Add automated sequencing with motor advance and publish CAD files.
-
-See [docs/prototype_roadmap.md](docs/prototype_roadmap.md) for the phased plan.
+**Contributing:** Optical test reports, camera compatibility notes, CAD refinements, and software improvements are welcome. Open an issue before large changes, keep documentation in English with explicit units (`mm`, `ms`) and measured-vs-estimated labels, record film stock / developer / lens / aperture for test results, and run `pytest software/tests` before opening a PR.
