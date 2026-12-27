@@ -82,7 +82,7 @@ Test variables:
 | Aperture | f/4, f/5.6, f/8, f/11 |
 | Exposure | 5-step bracket around the metered/estimated value |
 | Display brightness | low / medium / high |
-| Shroud | with / without matte-black baffle (reflection check) |
+| Shroud | with / without the matte-black light shroud (reflection check) |
 
 ## 4. Test procedure
 

@@ -153,17 +153,16 @@ Preview: `openscad waveshare_16103_carrier.scad`. Each file prints its key deriv
 
 ## File formats
 
-- **Source:** OpenSCAD (`.scad`) for the parts in this directory; FreeCAD (`.FCStd`), preferably FreeCAD 1.0 or later, for future assemblies.
+- **Source:** OpenSCAD (`.scad`) for all parts in this directory, with shared dimensions in `params.scad`.
 - **Exchange:** STEP AP214 or AP242 (`.step`) exported from the source, for users of other CAD tools.
-- **Optional:** STL or 3MF for printed parts, clearly marked with print orientation and material (e.g. PETG, matte black).
-- Do not commit FreeCAD backup files (`.FCStd1`, `.FCBak`); they are ignored by `.gitignore`.
+- **Printed parts:** the committed STL meshes in [`stl/`](stl/) are exported in print orientation at `Z = 0`; preferred material is matte black PETG.
 
 ## Contribution conventions
 
 1. **Units:** millimetres and degrees.
 2. **Parametric design:** keep shared dimensions in `params.scad` (rail spacing, panel size, optical axis height) so variants can be derived.
-3. **Coordinate system:** rail axis = X (optical axis), horizontal across the bench = Y, vertical = Z. In the OpenSCAD parts, Z = 0 is the top face of the 2020 rails.
-4. **Naming:** `<assembly>_<part>_v<major>.<minor>.FCStd`, lower case, underscores.
+3. **Coordinate system:** rail axis = X (optical axis), horizontal across the bench = Y, vertical = Z. In the bench assembly coordinates, Z = 0 is the top face of the 2020 rails; the committed STL files are instead exported in print orientation, grounded at Z = 0 (see Print settings).
+4. **Naming:** lower case with underscores; each exported STL is named after its part (see the mapping table above). After changing a source, re-export the affected STL files and run `python3 check_stl_sync.py`.
 5. **Drawings:** include a dimensioned PDF or SVG drawing for parts that must be machined or drilled.
 6. **Hardware callouts:** list screws, T-nuts and inserts in [../BOM.csv](../BOM.csv).
 7. **Licence:** CAD files are hardware design sources licensed under CERN-OHL-S-2.0 (see [../../LICENSE-HARDWARE](../../LICENSE-HARDWARE)). Keep the copyright and licence notice with the files.

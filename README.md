@@ -92,7 +92,7 @@ Full calculations and test methodology: [docs/optical_setup.md](docs/optical_set
 
 ## Design drawings & PCB
 
-All 11 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric OpenSCAD models verified in CI, including the display-to-lens light shroud ([assembly drawing](hardware/cad/drawings/light_shroud_assembly_drawing.png)), and the KiCad 9 trigger PCB ([`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md)) ships with ERC/DRC-clean Gerbers and drill files.
+All 11 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric OpenSCAD models exported ready to slice, grounded at `Z = 0` (`print_orientation = true` by default), and checked geometrically against their sources in CI. They include the 2-piece telescoping light shroud from the display to the lens, which ends in either the 52 mm filter-ring adapter or the barrel-clamp adapter. The KiCad 9 trigger PCB ([`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md)) ships with ERC/DRC-clean Gerbers and drill files.
 
 | Optical bench (700 mm 2020 rails) | Waveshare 5.5″ AMOLED carrier plate |
 |---|---|
@@ -101,6 +101,8 @@ All 11 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric
 | 3-point kinematic tip/tilt stage & 52 mm adapter | Isolated PC817 shutter trigger PCB (KiCad 9) |
 |---|---|
 | ![Kinematic stage and 52 mm adapter](hardware/cad/drawings/kinematic_and_shroud_adapter_drawing.png) | ![PC817 optocoupler trigger PCB](electronics/kicad/openfilmtext_trigger/docs/pcb_top.png) |
+
+![Light-shroud assembly: display-side collar, telescoping display and lens halves, and lens-side adapters](hardware/cad/drawings/light_shroud_assembly_drawing.png)
 
 ---
 
@@ -146,7 +148,7 @@ All CLI scripts support `--help`. See [software/README.md](software/README.md) f
 |---|---|
 | [`hardware/BOM.csv`](hardware/BOM.csv) | Complete bill of materials with rough unit cost estimates |
 | [`hardware/assembly_guide.md`](hardware/assembly_guide.md) | 2020 bench build, optical-axis centring, and mirror-trick coplanar alignment |
-| [`hardware/cad/`](hardware/cad/README.md) | Parametric OpenSCAD sources (`params.scad`), 11 printable `.stl` meshes, and dimensioned drawings |
+| [`hardware/cad/`](hardware/cad/README.md) | Parametric OpenSCAD sources (`params.scad`), 11 ready-to-slice `.stl` meshes exported at `Z = 0`, and dimensioned drawings |
 | [`electronics/shutter_trigger.md`](electronics/shutter_trigger.md) | Optocoupler & reed-relay trigger circuits and Raspberry Pi 40-pin wiring |
 | [`electronics/motor_advance.md`](electronics/motor_advance.md) | Motor-drive timing and end-of-roll protection |
 | [`electronics/camera_pinouts.md`](electronics/camera_pinouts.md) | Remote-release connector pinouts and multimeter verification procedure |

@@ -96,7 +96,7 @@ python3 software/sequencer/sequencer.py --frames-dir output/frames --dry-run \
 
 ### `--mode dark-shroud` (default)
 
-The Canon New F-1 has no mirror lock-up. In a light-tight matte-black shroud, pure black `(0,0,0)` on the AMOLED emits no light, so the mirror and shutter can move without exposing the film. The camera is set to **B (Bulb)** and the release contact is held closed for the whole Bulb period.
+The Canon New F-1 has no mirror lock-up. In a light-tight matte-black shroud, pure black `(0,0,0)` on the AMOLED emits no light, so the mirror and shutter can move without exposing the film. The camera is set to **B (Bulb)** and the release contact is held closed for the whole Bulb period. On the Canon New F-1, also close the built-in eyepiece shutter of the Eye-Level Finder FN (or cap the eyepiece) before the run, so room light cannot leak backward through the viewfinder onto the film while the shutter is open (see [hardware/assembly_guide.md](../hardware/assembly_guide.md)).
 
 ```
 IDLE -> LOAD_FRAME -> DISPLAY_BLACK -> SHUTTER_OPEN -> MIRROR_SETTLE -> DISPLAY_FRAME

@@ -168,4 +168,4 @@ A through-hole trigger board is in [`kicad/openfilmtext_trigger/`](kicad/openfil
 - **J2**: 2.5 mm jack (Same Sky / CUI SJ1-2503A footprint, tip + sleeve wired, ring not connected). **VERIFY FOOTPRINT BEFORE FAB** if you use a different 2.5 mm jack.
 - **J3**: 2-pin 5.08 mm screw terminal in parallel with J2, for a bare-wire 2.5 mm remote cable.
 
-The matching 2020 rail bracket for the Raspberry Pi and this PCB is [`../hardware/cad/electronics_bracket_2020.scad`](../hardware/cad/electronics_bracket_2020.scad).
+The matching 2020 rail bracket for the Raspberry Pi and this PCB is [`../hardware/cad/electronics_bracket_2020.scad`](../hardware/cad/electronics_bracket_2020.scad) (printed part [`../hardware/cad/stl/electronics_bracket_2020.stl`](../hardware/cad/stl/electronics_bracket_2020.stl), drawing [`../hardware/cad/drawings/electronics_bracket_drawing.png`](../hardware/cad/drawings/electronics_bracket_drawing.png)). It mounts on the side slot of one 2020 rail and carries the Pi on 4× M2.5 standoffs and this PCB on 4× M3 standoffs (42.0 × 27.0 mm pitch).

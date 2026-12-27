@@ -1,6 +1,8 @@
 # Assembly guide
 
-Mechanical assembly of the OpenFilmText optical bench. This guide describes the planned design; adapt dimensions to your camera, lens and display. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**; notes for the optional tiled SPI PMOLED fallback are marked as such. See [BOM.csv](BOM.csv) for parts and [cad/README.md](cad/README.md) for the CAD models and drawings.
+Mechanical assembly of the OpenFilmText optical bench. This guide describes the current design; adapt dimensions to your camera, lens and display. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**; notes for the optional tiled SPI PMOLED fallback are marked as such. See [BOM.csv](BOM.csv) for parts and [cad/README.md](cad/README.md) for the CAD models and drawings.
+
+All 11 printed parts are committed in [cad/stl/](cad/stl/) already exported in their print orientation, grounded at `Z = 0` (`print_orientation = true` by default in the sources), so they can be sliced without rotating. Print settings and the orientation of each part are listed under [Print settings](cad/README.md#print-settings) in the CAD README. For the 3-point kinematic stage, print the carrier without its base ([cad/stl/waveshare_16103_carrier_no_base.stl](cad/stl/waveshare_16103_carrier_no_base.stl)), which prints flat and support-free; the monolithic carrier with base ([cad/stl/waveshare_16103_carrier.stl](cad/stl/waveshare_16103_carrier.stl)) needs supports under its 2 mm recessed front face.
 
 ## 1. Tools and preparation
 
@@ -17,7 +19,7 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 4. **Square the frame and verify spacing:** check that the inner gap between the two rails is **40.0 mm** (60.0 mm centre-to-centre) at both ends and the middle, and measure both diagonals between opposite corners of the rail ends until they are equal (within ~0.5 mm).
 5. Tighten all 12 corner brackets gradually in a cross pattern, re-checking the 40 mm inner gap and diagonals after tightening.
 6. Fit the four vibration-damping feet (`OFT-006`) under the outer ends of the front and rear cross members (or place the bench on a heavy base). Check with a level that the bench does not rock.
-6. Mark a reference scale or tape measure along one rail to record sled and carrier positions.
+7. Mark a reference scale or tape measure along one rail to record sled and carrier positions.
 
 ## 3. Camera sled
 
@@ -137,7 +139,13 @@ Goal: film plane and display plane parallel.
 3. Keep power and motor cables away from signal cables where practical.
 4. Label cables: HDMI, display 5 V power, shutter trigger, advance sense (and OLED tiles row/column for the fallback grid).
 
-## 10. Final checks before loading film
+## 10. Electronics bracket
+
+1. Mount the printed 2020 electronics bracket ([cad/electronics_bracket_2020.scad](cad/electronics_bracket_2020.scad), [cad/stl/electronics_bracket_2020.stl](cad/stl/electronics_bracket_2020.stl), drawing [cad/drawings/electronics_bracket_drawing.png](cad/drawings/electronics_bracket_drawing.png)) on the **side slot** of one 2020 rail with 2x M5 screws and T-nuts, so the top slots stay clear for the sled and carrier. The slot tongue keeps the bracket square.
+2. Fit the Raspberry Pi 4/5 on the 4x M2.5 standoffs and the KiCad trigger PCB ([../electronics/kicad/openfilmtext_trigger/](../electronics/kicad/openfilmtext_trigger/README.md)) on the 4x M3 standoffs, each with matching screws and nuts on the back of the bracket.
+3. Connect the short 2-wire jumper from the Pi GPIO header (physical pin 11 / BCM 17 and pin 9 / GND) to J1 of the trigger PCB, and the 2.5 mm remote cable from J2 (or J3) to the AE Motor Drive FN. Keep these cables clear of the moving sled; see [../electronics/shutter_trigger.md](../electronics/shutter_trigger.md).
+
+## 11. Final checks before loading film
 
 - [ ] Bench square, diagonals equal, no rocking.
 - [ ] Camera and lens axis aligned with bench.

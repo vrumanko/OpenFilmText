@@ -136,7 +136,7 @@ Procedure (see also [../hardware/assembly_guide.md](../hardware/assembly_guide.m
 
 1. Make the bench rail straight and square.
 2. Mount the camera so the film plane is perpendicular to the rail axis.
-3. Mount the display carrier on a **3-point kinematic adjustment** (three fine screws) so tip and tilt can be trimmed.
+3. Mount the display carrier on the printed **3-point kinematic tip/tilt stage** ([../hardware/cad/kinematic_tip_tilt_stage.scad](../hardware/cad/kinematic_tip_tilt_stage.scad): fixed base plus tilting plate on three M3 screws with compression springs, at least ±3°) so tip and tilt can be trimmed.
 4. Use the **mirror trick**: place a flat front-surface mirror in the film plane (or against the film rails with the back open), illuminate from the display side, and check that the reflection of the display is symmetric; or use a laser pointer along the axis and compare reflections.
 5. Photograph the calibration chart and compare the four corners and the centre. Adjust tip/tilt until all corners are equally sharp.
 
@@ -159,7 +159,7 @@ OLEDs emit their own light, so exposure depends on OLED luminance, magnification
 
 The Waveshare 16103 has a **glossy toughened-glass cover**. Glass reflects light coming from the lens/camera side and from the surroundings:
 
-- Enclose the path between the display and the lens in a **matte-black shroud/baffle** so the glass only "sees" black surfaces.
+- Enclose the path between the display and the lens in a **matte-black shroud** so the glass only "sees" black surfaces. The printed shroud consists of the display-side collar (with a raised 114.0 × 78.9 mm retention lip), the 2-piece telescoping rectangular-to-round tube (about 300–345 mm adjustable span, 15–60 mm overlap) and one lens-side adapter: the 52 mm filter-ring adapter bonded to a donor metal ring, or the barrel-clamp adapter tightened on the lens front barrel with an M3 × 12 screw and nut. See the [light-shroud assembly drawing](../hardware/cad/drawings/light_shroud_assembly_drawing.png) and [../hardware/assembly_guide.md](../hardware/assembly_guide.md).
 - Fit a **matte-black anti-reflection mask** around the lens barrel / front of the camera, so the lens and camera body are not reflected in the glass and imaged back onto the film.
 - Eliminate **off-axis stray light**: darken the room, cover indicator LEDs, and avoid light entering the shroud from the sides.
 - Keep the glass clean; fingerprints and dust scatter light and reduce contrast.
@@ -180,7 +180,8 @@ White pixels on an RGB AMOLED are made of red, green and blue sub-pixels. A lens
 - On cameras with mirror lock-up, use it, and allow the mirror and shutter to settle before and after the exposure.
 - Trigger electrically through the isolated release; do not touch the camera during exposure.
 - Mount the bench on a heavy, damped base.
-- Use a matte black light baffle/shroud between lens and display, and keep lens surfaces clean.
+- Use the matte-black light shroud between lens and display, and keep lens surfaces clean.
+- **Viewfinder eyepiece:** in dark-shroud Bulb mode the shutter stays open while the display is black, so the built-in **eyepiece shutter** of the Canon New F-1 Eye-Level Finder FN must be closed (or the eyepiece capped) during the exposure. Otherwise room light entering the eyepiece from outside the shroud can leak backward through the viewfinder onto the film.
 
 ## 7. Checklist before a test roll
 
@@ -193,3 +194,4 @@ White pixels on an RGB AMOLED are made of red, green and blue sub-pixels. A lens
 - [ ] Exposure chosen from a bracketed test at the intended OLED brightness.
 - [ ] No PWM banding visible.
 - [ ] Room darkened, shroud fitted.
+- [ ] Eye-Level Finder FN eyepiece shutter closed (or eyepiece capped) for dark-shroud Bulb exposures.

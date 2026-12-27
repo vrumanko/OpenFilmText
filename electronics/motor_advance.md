@@ -16,6 +16,8 @@ The sequencer ([`software/sequencer/sequencer.py`](../software/sequencer/sequenc
 
 The Canon New F-1 has **no mirror lock-up**. To keep mirror-slap vibration out of the image, the camera is set to **B (Bulb)** and the exposure is timed by the display, inside a light-tight matte-black shroud. Pure black `(0,0,0)` on the AMOLED emits 0 cd/m², so nothing is recorded while the display is black.
 
+Before the run, close the built-in **eyepiece shutter** of the Canon New F-1 Eye-Level Finder FN (or cap the eyepiece). While the shutter is held open in Bulb, room light entering the viewfinder eyepiece can otherwise leak backward onto the film.
+
 ```
 LOAD_FRAME     select image for this film frame
 DISPLAY_BLACK  AMOLED shows pure black
@@ -103,6 +105,7 @@ These are starting points; measure your equipment. Advancing before the shutter 
 
 - [ ] Drive in single-frame mode.
 - [ ] Camera set to B (Bulb) for dark-shroud mode.
+- [ ] Eye-Level Finder FN eyepiece shutter closed (or eyepiece capped) for dark-shroud mode.
 - [ ] Body battery checked before mounting the motor drive; Battery Pack FN fitted with alkaline or carbon-zinc AA cells (no Ni-Cd).
 - [ ] Batteries fresh.
 - [ ] Frame limit set to roll length.
