@@ -2,10 +2,9 @@
 
 [![CI](https://github.com/vrumanko/OpenFilmText/actions/workflows/ci.yml/badge.svg)](https://github.com/vrumanko/OpenFilmText/actions/workflows/ci.yml)
 
-**Open-source analog 35 mm film text archival system using macro optics, a high-PPI AMOLED display, and a motorized, electrically triggered 35 mm camera.**
+**Open-source analog 35 mm film text archival system using macro optics, a high-PPI AMOLED display, and a motorized, electrically triggered 35 mm camera. Expected archive lifespan is 500 years.**
 
 ![OpenFilmText optical bench concept illustration](docs/images/openfilmtext_concept.jpg)
-*Concept illustration of the OpenFilmText optical bench: Canon New F-1 with AE Motor Drive FN and macro lens, isolated optocoupler shutter trigger, Raspberry Pi controller, and shrouded AMOLED display.*
 
 OpenFilmText is an air-gapped, human-readable archival *writer*. It photographs high-contrast monospaced text, rendered on a high-resolution display, onto standard 35 mm black-and-white kinofilm. The primary display is the **Waveshare 5.5" HDMI AMOLED (SKU 16103)**: a single 1920 × 1080 panel whose centred 1620 × 1080 (3:2) area is imaged onto the film **without tile seams**. Each 24 × 36 mm frame is meant to hold several thousand characters, with a long-term target of **more than 10,000 loupe-readable characters per frame**.
 
