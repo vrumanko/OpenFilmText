@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/vrumanko/OpenFilmText/actions/workflows/ci.yml/badge.svg)](https://github.com/vrumanko/OpenFilmText/actions/workflows/ci.yml)
 
-**Open-source analog 35 mm film text archival system using macro optics, a high-PPI AMOLED display, and a motorized, electrically triggered 35 mm camera. Expected archive lifespan is 500 years.**
+**Open-source analog 35 mm film text archival system using macro optics, a high-PPI AMOLED display, and a motorized, electrically triggered 35 mm camera. Expected archive lifespan can reach 500 years.**
 
 ![OpenFilmText optical bench concept illustration](docs/images/openfilmtext_concept.jpg)
 
