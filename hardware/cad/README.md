@@ -1,8 +1,7 @@
 # CAD files
 
-Mechanical design sources for the OpenFilmText optical bench. This directory contains the first parametric OpenSCAD models: the **2020 optical bench camera sled**, the **Waveshare 5.5" HDMI AMOLED (SKU 16103) carrier plate** and the **light-shroud collar**, plus the **2020 electronics bracket** for the Raspberry Pi and the trigger PCB, the **3-point kinematic tip/tilt stage**, the **52 mm lens light-shroud adapter**, plus dimensioned drawings. All parts are **design proposals**: they have not yet been printed or fitted to hardware.
+Mechanical design sources for the OpenFilmText optical bench. This directory contains the parametric OpenSCAD models: the **2020 optical bench camera sled**, the **Waveshare 5.5" HDMI AMOLED (SKU 16103) carrier plate** (with and without its base bracket), the **2020 electronics bracket** for the Raspberry Pi and the trigger PCB, the **3-point kinematic tip/tilt stage**, and the light shroud: the **display-side light-shroud collar**, the **telescoping shroud tube** (display half and lens half) and the two lens-side adapters (**52 mm filter-ring adapter** and **barrel-clamp adapter**), plus dimensioned drawings. All parts are **design proposals**: they have not yet been printed or fitted to hardware.
 
-Later assemblies (full shroud tube, rail feet) are still planned; see [Planned assemblies](#planned-assemblies-not-yet-modelled).
 
 ## Files
 
@@ -10,17 +9,21 @@ Later assemblies (full shroud tube, rail feet) are still planned; see [Planned a
 |---|---|
 | [`params.scad`](params.scad) | Single source of truth for all dimensions. Every other `.scad` file includes it. Each value is tagged with its source (`[WS-2D]`, `[WS-3D]`, `[WS-WIKI]`, `[CANON]`, `[DESIGN]`) and values that must be measured are marked `// VERIFY ON UNIT`. |
 | [`waveshare_16103_carrier.scad`](waveshare_16103_carrier.scad) | Vertical carrier plate for the Waveshare 16103 with a base bracket that bolts to the two 2020 rails with M5 screws and T-nuts. Eight M2.5 holes with rear counterbores leave a controlled 1.6 mm web, so an M2.5 x 4 mm screw enters the panel standoff only 2.4 mm. Relief pockets on the front face clear the HDMI shell and audio jack that stand proud of the standoff plane. Three bottom cable notches and one side cable window let the HDMI, Micro-USB and audio cables exit. A front lip locates the light-shroud collar, four M3 holes fix it, and a 4.0 mm deep blind gauge hole in the base checks screw length. The panel centre (centre of the 3:2 crop) is placed at `camera_optical_axis_z + sled_thickness` above the rail top. |
-| [`light_shroud_collar.scad`](light_shroud_collar.scad) | Matte-black baffle collar bolted to the carrier with 4x M3. A pocket on its back registers on the carrier front lip. The opening is 105.0 x 69.9 mm, just outside the centred 103.0 x 68.7 mm 3:2 crop, so no imaged pixel is covered while the flange and baffle hide the glossy glass outside the crop. A 22 mm forward baffle and a raised lip hold a light-tight shroud tube toward the lens. |
+| [`light_shroud_collar.scad`](light_shroud_collar.scad) | **Display-side light-shroud collar.** Matte-black baffle collar bolted to the carrier with 4x M3. A pocket on its back registers on the carrier front lip. The opening is 105.0 x 69.9 mm, just outside the centred 103.0 x 68.7 mm 3:2 crop, so no imaged pixel is covered while the flange and baffle hide the glossy glass outside the crop. **Display-side** end of the light shroud: a 22 mm forward baffle (outer 111.0 x 75.9 mm) and a front lip that is raised 1.5 mm beyond the baffle on every side (outer 114.0 x 78.9 mm). The display half of the telescoping shroud slides over this raised lip until its internal shoulder seats on the lip's front face. |
 | [`camera_sled_2020.scad`](camera_sled_2020.scad) | Sliding carriage for the Canon New F-1 + AE Motor Drive FN. A 1/4"-20 slot along the optical axis takes the tripod screw (head recessed in an underside counterbore slot). A rear reference lip stops rotation: push the back of the motor drive against it. Four M5 slots over the rail top slots lock the sled, and two underside ribs ride in the rail slots to guide it. |
 | [`drawings/optical_bench_layout.svg`](drawings/optical_bench_layout.svg), [`.png`](drawings/optical_bench_layout.png) | Side and top view of the 700 mm bench with sled, camera, lens, shroud and carrier, with the thin-lens distances and the optical-axis height. |
 | [`drawings/waveshare_16103_carrier_drawing.svg`](drawings/waveshare_16103_carrier_drawing.svg), [`.png`](drawings/waveshare_16103_carrier_drawing.png) | Dimensioned front view and side section of the carrier: module outline, active area, 3:2 crop, mounting holes, cable notches, M3 collar holes, base bracket and the M2.5 x 4 mm screw-depth detail. |
 | [`drawings/make_drawings.py`](drawings/make_drawings.py) | Regenerates the drawings (Python 3, matplotlib, cairosvg). |
 | [`electronics_bracket_2020.scad`](electronics_bracket_2020.scad) | Side-mount bracket for **one** 2020 rail holding a Raspberry Pi 4/5 and the 50 x 35 mm OpenFilmText trigger PCB side by side. A vertical flange bolts to the side slot of the rail with 2x M5 screws and T-nuts; a tongue on the outer face of the flange (5.4 mm wide, 1.6 mm projection, 45 degree underside) enters the slot so the bracket sits square and cannot twist. The Pi sits on 4x M2.5 standoffs (5 mm high, 58.0 x 49.0 mm pattern) and the trigger PCB on 4x M3 standoffs (5 mm high, 42.0 x 27.0 mm pattern, matching `electronics/kicad/openfilmtext_trigger/openfilmtext_trigger.kicad_pcb`). The Pi GPIO edge faces the trigger PCB J1 input for a short 2-wire jumper; the Pi bottom edge (USB-C / micro HDMI on Pi 4), the Pi left edge (microSD) and the trigger PCB outer edge (2.5 mm jack) stay open. Through holes take nuts on the flat back face. |
 | [`drawings/electronics_bracket_drawing.svg`](drawings/electronics_bracket_drawing.svg), [`.png`](drawings/electronics_bracket_drawing.png) | Dimensioned top view and end view of the electronics bracket: board outlines, hole patterns, flange, slot tongue, standoff heights and fasteners. Generated by [`drawings/make_electronics_bracket_drawing.py`](drawings/make_electronics_bracket_drawing.py). |
-| [`kinematic_tip_tilt_stage.scad`](kinematic_tip_tilt_stage.scad) | 3-point tip/tilt stage in two printed parts, selected with `part = "both"` (default printable layout), `"base"` or `"tilt"`. The **base** is a foot on the two 2020 rails (M5 slots over the top slots, rail centre spacing from `params.scad`) with a fixed vertical plate and two rear gussets. The **tilting plate** is bolted to the back of the Waveshare carrier through the 4 existing M3 light-shroud collar holes (M3 x 20 screws, nuts recessed on the back of the tilting plate; 11 mm access windows in the fixed plate). The carrier must be printed without its base bracket: `openscad -D carrier_include_base=false -o carrier_no_base.stl waveshare_16103_carrier.scad`. Three M3 x 25 adjustment screws enter from behind the fixed plate, pass through compression springs (OD 6-7 mm, OFT-017) in the 12 mm gap between the plates, and thread into M3 nuts trapped in the back of the tilting plate; the springs push the plates apart so the screw heads stay seated (no backlash). The points form a right triangle: pivot, TIP screw horizontally from the pivot (80 mm lever, rotation about the vertical axis) and TILT screw vertically above the pivot (60 mm lever, rotation about the horizontal axis), giving at least +/-3 degrees (travel +/-4.2 mm and +/-3.1 mm). The tilting plate repeats the carrier cable notches and side window. The panel centre stays at `camera_optical_axis_z + sled_thickness`. |
-| [`lens_shroud_adapter_52mm.scad`](lens_shroud_adapter_52mm.scad) | Light-shroud adapter for the Canon New FD 100mm f/4 Macro (52 mm filter thread). A rear socket (ID `filter_ring_od + 0.3`, default 55.3 mm, 5 mm deep) is bonded or press-fitted onto a commercial 52 mm metal filter or step-up ring that screws onto the lens, so no fragile printed M52 x 0.75 thread is needed. A shoulder steps to a 49.0 mm clear aperture (>= 48 mm, no vignetting at 1:2.86). The forward collar (OD 74 mm) carries the shroud tube or bellows toward `light_shroud_collar.scad`; a circumferential groove takes a rubber band or tie and a raised lip at the display-side end retains the tube. `filter_ring_od`, `filter_ring_h` and `lens_front_barrel_od` are marked `VERIFY ON UNIT`. |
+| [`kinematic_tip_tilt_stage.scad`](kinematic_tip_tilt_stage.scad) | 3-point tip/tilt stage in two printed parts, selected with `part = "both"` (default printable layout), `"base"` or `"tilt"`. The **base** is a foot on the two 2020 rails (M5 slots over the top slots, rail centre spacing from `params.scad`) with a fixed vertical plate and two rear gussets. The **tilting plate** is bolted to the back of the Waveshare carrier through the 4 existing M3 light-shroud collar holes (M3 x 20 screws, nuts recessed on the back of the tilting plate; 11 mm access windows in the fixed plate). The carrier must be printed without its base bracket: `openscad -D carrier_include_base=false -o stl/waveshare_16103_carrier_no_base.stl waveshare_16103_carrier.scad`. Three M3 x 25 adjustment screws enter from behind the fixed plate, pass through compression springs (OD 6-7 mm, OFT-017) in the 12 mm gap between the plates, and thread into M3 nuts trapped in the back of the tilting plate; the springs push the plates apart so the screw heads stay seated (no backlash). The points form a right triangle: pivot, TIP screw horizontally from the pivot (80 mm lever, rotation about the vertical axis) and TILT screw vertically above the pivot (60 mm lever, rotation about the horizontal axis), giving at least +/-3 degrees (travel +/-4.2 mm and +/-3.1 mm). The tilting plate repeats the carrier cable notches and side window. The panel centre stays at `camera_optical_axis_z + sled_thickness`. |
+| [`lens_shroud_adapter_52mm.scad`](lens_shroud_adapter_52mm.scad) | **Lens-side** light-shroud adapter for the Canon New FD 100mm f/4 Macro (52 mm filter thread). A rear socket (ID `filter_ring_od + 0.3`, default 55.3 mm, 5 mm deep) is bonded or press-fitted onto a commercial 52 mm metal filter or step-up ring that screws onto the lens, so no fragile printed M52 x 0.75 thread is needed. A shoulder steps to a 49.0 mm clear aperture (>= 48 mm, no vignetting at 1:2.86). The forward shroud sleeve (OD 74 mm) carries the lens half of the telescoping shroud toward the display-side collar `light_shroud_collar.scad`; a circumferential groove takes a rubber band or tie and a raised lip at the display-side end retains the tube. `filter_ring_od`, `filter_ring_h` and `lens_front_barrel_od` are marked `VERIFY ON UNIT`. |
 | [`drawings/kinematic_and_shroud_adapter_drawing.svg`](drawings/kinematic_and_shroud_adapter_drawing.svg), [`.png`](drawings/kinematic_and_shroud_adapter_drawing.png) | Rear view of the kinematic stage with the right-triangle screw layout and tip/tilt axes, vertical section through the pivot and tilt screws, and axial cross-section of the 52 mm adapter. Generated by [`drawings/make_kinematic_and_shroud_adapter_drawing.py`](drawings/make_kinematic_and_shroud_adapter_drawing.py). |
-| [`stl/`](stl/) | Pre-exported STL meshes (`waveshare_16103_carrier.stl`, `light_shroud_collar.stl`, `camera_sled_2020.stl`, `electronics_bracket_2020.stl`, `kinematic_tip_tilt_base.stl`, `kinematic_tip_tilt_plate.stl`, `lens_shroud_adapter_52mm.stl`) built from the default `params.scad` (`camera_optical_axis_z = 70.0` mm placeholder). Re-export after measuring your unit. |
+| [`shroud_tube_tapered.scad`](shroud_tube_tapered.scad) | 2-section telescoping rectangular-to-round tapered light-shroud tube, selected with `part = "both"` (default preview), `"display_half"` or `"lens_half"`. The **display half** (180 mm) has a rectangular socket that slides over the raised lip of the display-side collar and seats against it, then tapers to a round spigot (OD 96 mm). The **lens half** (180 mm) has a round socket that slides over that spigot, with a nominal 40 mm overlap adjustable over about 15-60 mm, and tapers to a round socket over the lip of the 74 mm lens-side shroud sleeve. The assembled length is about 300-345 mm, which covers the real lens-to-display distance and lets the display tilt +/-3 degrees without loading the carrier. Both halves print upright, are at most 180 mm tall and fit a 220 x 220 mm bed without supports. |
+| [`lens_shroud_clamp_barrel.scad`](lens_shroud_clamp_barrel.scad) | **Lens-side** barrel-clamp light-shroud adapter, a slip-on alternative to the 52 mm filter-ring adapter that needs no donor ring and no glue. A split ring (bore `lens_front_barrel_od + 0.4`, default 60.4 mm, **VERIFY ON UNIT**) slips over the front barrel of the FD 100mm f/4 Macro and is tightened with 1x M3 x 12 screw and M3 nut across two lugs. In front of the clamp, a shoulder steps to the 49.0 mm clear aperture and the same 74 mm shroud sleeve, groove and lip as the 52 mm adapter, so the lens half of the shroud fits either adapter. |
+| [`drawings/light_shroud_assembly_drawing.svg`](drawings/light_shroud_assembly_drawing.svg), [`.png`](drawings/light_shroud_assembly_drawing.png) | Dimensioned drawing of the full light-shroud assembly: display-side collar, telescoping display and lens halves, and the lens-side 52 mm filter-ring adapter or barrel-clamp adapter. Generated by [`drawings/make_light_shroud_assembly_drawing.py`](drawings/make_light_shroud_assembly_drawing.py). |
+| [`check_stl_sync.py`](check_stl_sync.py) | Recompiles all 11 STL files and compares each with the committed mesh in `stl/` by geometry (triangle count, facet multiset rounded to 0.01 mm and independent of facet order, bounding box within 0.01 mm). It also checks manifoldness and OpenSCAD warnings. Run by CI. |
+| [`stl/`](stl/) | Pre-exported STL meshes (11 files, see the mapping table below) built from the default `params.scad` (`camera_optical_axis_z = 70.0` mm placeholder). Re-export after measuring your unit. |
 
 ## Optical geometry used for the layout
 
@@ -70,15 +73,43 @@ Check on the actual unit with calipers before printing:
 From this directory (OpenSCAD 2021.01 or later):
 
 ```bash
-openscad -o carrier.stl waveshare_16103_carrier.scad
-openscad -o collar.stl  light_shroud_collar.scad
-openscad -o sled.stl    camera_sled_2020.scad
-openscad -o stl/electronics_bracket_2020.stl electronics_bracket_2020.scad
-openscad -o stl/kinematic_tip_tilt_base.stl  -D 'part="base"' kinematic_tip_tilt_stage.scad
-openscad -o stl/kinematic_tip_tilt_plate.stl -D 'part="tilt"' kinematic_tip_tilt_stage.scad
-openscad -o stl/lens_shroud_adapter_52mm.stl lens_shroud_adapter_52mm.scad
-openscad -D carrier_include_base=false -o carrier_no_base.stl waveshare_16103_carrier.scad
+openscad -o stl/waveshare_16103_carrier.stl         waveshare_16103_carrier.scad
+openscad -o stl/waveshare_16103_carrier_no_base.stl -D carrier_include_base=false waveshare_16103_carrier.scad
+openscad -o stl/light_shroud_collar.stl             light_shroud_collar.scad
+openscad -o stl/camera_sled_2020.stl                camera_sled_2020.scad
+openscad -o stl/electronics_bracket_2020.stl        electronics_bracket_2020.scad
+openscad -o stl/kinematic_tip_tilt_base.stl         -D 'part="base"' kinematic_tip_tilt_stage.scad
+openscad -o stl/kinematic_tip_tilt_plate.stl        -D 'part="tilt"' kinematic_tip_tilt_stage.scad
+openscad -o stl/lens_shroud_adapter_52mm.stl        lens_shroud_adapter_52mm.scad
+openscad -o stl/lens_shroud_clamp_barrel.stl        lens_shroud_clamp_barrel.scad
+openscad -o stl/shroud_tube_display_half.stl        -D 'part="display_half"' shroud_tube_tapered.scad
+openscad -o stl/shroud_tube_lens_half.stl           -D 'part="lens_half"'    shroud_tube_tapered.scad
 ```
+
+Check that the committed meshes still match the sources:
+
+```bash
+python3 check_stl_sync.py
+```
+
+## Source `.scad` to exported `.stl`
+
+| Source | Export option | Exported STL | Part |
+|---|---|---|---|
+| `params.scad` | — | — | Shared dimensions only; exports no geometry |
+| [`waveshare_16103_carrier.scad`](waveshare_16103_carrier.scad) | default (`carrier_include_base=true`) | [`stl/waveshare_16103_carrier.stl`](stl/waveshare_16103_carrier.stl) | Carrier with its own base bracket, bolted directly to the rails |
+| [`waveshare_16103_carrier.scad`](waveshare_16103_carrier.scad) | `-D carrier_include_base=false` | [`stl/waveshare_16103_carrier_no_base.stl`](stl/waveshare_16103_carrier_no_base.stl) | Carrier plate only, bolted to the kinematic tilting plate |
+| [`light_shroud_collar.scad`](light_shroud_collar.scad) | default | [`stl/light_shroud_collar.stl`](stl/light_shroud_collar.stl) | Display-side light-shroud collar |
+| [`camera_sled_2020.scad`](camera_sled_2020.scad) | default | [`stl/camera_sled_2020.stl`](stl/camera_sled_2020.stl) | Camera sled |
+| [`electronics_bracket_2020.scad`](electronics_bracket_2020.scad) | default | [`stl/electronics_bracket_2020.stl`](stl/electronics_bracket_2020.stl) | Raspberry Pi + trigger PCB bracket |
+| [`kinematic_tip_tilt_stage.scad`](kinematic_tip_tilt_stage.scad) | `-D 'part="base"'` | [`stl/kinematic_tip_tilt_base.stl`](stl/kinematic_tip_tilt_base.stl) | Kinematic stage base |
+| [`kinematic_tip_tilt_stage.scad`](kinematic_tip_tilt_stage.scad) | `-D 'part="tilt"'` | [`stl/kinematic_tip_tilt_plate.stl`](stl/kinematic_tip_tilt_plate.stl) | Kinematic tilting plate |
+| [`shroud_tube_tapered.scad`](shroud_tube_tapered.scad) | `-D 'part="display_half"'` | [`stl/shroud_tube_display_half.stl`](stl/shroud_tube_display_half.stl) | Telescoping shroud, display half |
+| [`shroud_tube_tapered.scad`](shroud_tube_tapered.scad) | `-D 'part="lens_half"'` | [`stl/shroud_tube_lens_half.stl`](stl/shroud_tube_lens_half.stl) | Telescoping shroud, lens half |
+| [`lens_shroud_adapter_52mm.scad`](lens_shroud_adapter_52mm.scad) | default | [`stl/lens_shroud_adapter_52mm.stl`](stl/lens_shroud_adapter_52mm.stl) | Lens-side 52 mm filter-ring adapter |
+| [`lens_shroud_clamp_barrel.scad`](lens_shroud_clamp_barrel.scad) | default | [`stl/lens_shroud_clamp_barrel.stl`](stl/lens_shroud_clamp_barrel.stl) | Lens-side barrel-clamp adapter |
+
+The default `part="both"` of `kinematic_tip_tilt_stage.scad` and `shroud_tube_tapered.scad` is only a side-by-side preview and is not exported.
 
 Preview: `openscad waveshare_16103_carrier.scad`. Each file prints its key derived dimensions to the console.
 
@@ -87,13 +118,14 @@ Preview: `openscad waveshare_16103_carrier.scad`. Each file prints its key deriv
 - Material: **matte black PETG** preferred (stiffer, less creep); matte black PLA is acceptable indoors away from heat.
 - 0.2 mm layers, 4 perimeters, 40 % infill, no supports needed for the orientations below.
 - Carrier: lay the plate on its **back** face. The base bracket and gussets then rise vertically from the bed, so no supports are needed. Clean the counterbores before fitting the screws.
-- Collar: flange back face down.
+- Display-side collar: flange back face down.
 - Electronics bracket: lay the plate on its **back** face. Standoffs, flange and the slot tongue (with its 45 degree underside) rise from the bed, so no supports are needed.
-- Sled: print it **upside down** (guide ribs pointing up) so no supports are needed; the underside counterbore for the tripod screw head then faces up.
+- Sled: print it with the **flat top face down** (guide ribs pointing up) so no supports are needed; the underside counterbore for the tripod screw head then faces up. The STL is exported with the ribs down, so flip it in the slicer.
 - Kinematic base: foot bottom on the bed, fixed plate rising vertically; the horizontal M3 holes and spring seats are small and need no supports.
 - Kinematic tilting plate: exported flat with its **front** (carrier side) face on the bed, so the nut traps and spring seats on the back face open upward.
 - Carrier without base (`carrier_include_base=false`): lay the plate on its **back** face.
-- 52 mm adapter: rear (lens side) face on the bed; socket, shoulder, groove and lip are all vertical walls.
+- Lens-side 52 mm filter-ring adapter and barrel-clamp adapter: rear (lens side) face on the bed; socket or clamp, shoulder, groove and lip are all vertical walls.
+- Telescoping shroud display half: rectangular socket end on the bed. Lens half: overlap socket end (the larger end) on the bed. Both stand upright, at most 180 mm tall.
 - Paint or line any glossy printed surfaces facing the display with matte black paint or flocking.
 
 ## Fastener checklist
@@ -101,7 +133,7 @@ Preview: `openscad waveshare_16103_carrier.scad`. Each file prints its key deriv
 | Qty | Item | Used for |
 |---|---|---|
 | 8 | **M2.5 x 4 mm** screw (never longer) | Panel standoffs to carrier, from the back |
-| 4 | M3 x 10 mm screw + M3 nut | Light-shroud collar to carrier |
+| 4 | M3 x 10 mm screw + M3 nut | Display-side light-shroud collar to carrier |
 | 2 | M5 x 10 mm screw + M5 T-nut for 2020 | Carrier base bracket to rails |
 | 4 | M5 x 12 mm screw + M5 T-nut for 2020 | Camera sled locking slots |
 | 1 | 1/4"-20 tripod screw, length to suit the sled and counterbore | AE Motor Drive FN tripod socket |
@@ -109,20 +141,14 @@ Preview: `openscad waveshare_16103_carrier.scad`. Each file prints its key deriv
 | 4 | M3 screw + M3 nut | Trigger PCB to electronics bracket standoffs |
 | 2 | M5 screw + M5 T-nut for 2020 | Electronics bracket flange to the side slot of one 2020 rail |
 | 2 | M5 x 10 mm screw + M5 T-nut for 2020 | Kinematic stage base foot to the rails |
-| 4 | M3 x 20 mm screw + M3 nut | Collar + carrier (without base) + kinematic tilting plate |
+| 4 | M3 x 20 mm screw + M3 nut | Display-side collar + carrier (without base) + kinematic tilting plate |
 | 3 | M3 x 25 mm adjustment screw (fine pitch preferred) + M3 washer | Kinematic tip/tilt adjusters (OFT-017) |
 | 3 | M3 hex nut | Trapped in the back of the kinematic tilting plate |
 | 3 | Compression spring, OD 6-7 mm, free length 15-20 mm, solid height below 7 mm | Between tilting and fixed plates (OFT-017) |
-| 1 | 52 mm metal filter ring or step-up ring + epoxy / CA glue | Lens thread to the 52 mm shroud adapter |
+| 1 | 52 mm metal filter ring or step-up ring + epoxy / CA glue | Lens thread to the lens-side 52 mm filter-ring adapter (not needed with the barrel-clamp adapter) |
+| 1 | M3 x 12 mm screw + M3 nut | Barrel-clamp adapter lugs (alternative lens-side adapter) |
+| 3 | Rubber band or cable tie | Shroud joints: collar to display half, overlap, lens half to lens-side sleeve |
 
-
-## Planned assemblies (not yet modelled)
-
-| Assembly | Planned files | Description |
-|---|---|---|
-| **Camera sled** | `camera_sled.FCStd`, `camera_sled.step` | Sliding carriage on the 2020 rails holding the camera body (via 1/4"-20 tripod screw) and optionally the lens on a macro focusing rail. The OpenSCAD sled above is the first version. |
-| **Light baffle / shroud** | `light_shroud.FCStd`, `light_shroud.step` | Matte-black enclosure or bellows between the display and the lens. The collar above is the display-side end and the 52 mm adapter above is the lens-side end of it. |
-| **2020 extrusion rail mounts** | `rail_mounts.FCStd`, `rail_mounts.step` | Feet, cross-member brackets, end stops and mounting plates for two parallel 2020 rails, including vibration-damping feet. |
 
 ## File formats
 

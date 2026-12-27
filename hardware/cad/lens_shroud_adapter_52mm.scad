@@ -1,4 +1,4 @@
-// OpenFilmText - 52 mm lens light-shroud adapter for the Canon New FD 100mm f/4 Macro
+// OpenFilmText - Lens-side 52 mm filter-ring light-shroud adapter for the Canon New FD 100mm f/4 Macro
 // SPDX-License-Identifier: CERN-OHL-S-2.0
 // Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 //
@@ -6,8 +6,10 @@
 // M52 x 0.75 thread, the adapter has a rear socket that is bonded (or press-fitted) onto a
 // cheap commercial 52 mm metal filter ring or step-up ring, which screws onto the lens.
 // In front of the socket a shoulder steps down to the clear aperture (adapter_clear_d >= 48 mm),
-// and a forward collar carries the matte-black fabric / foamcore shroud tube or bellows that
-// runs back to light_shroud_collar.scad. A circumferential groove takes a rubber band or tie,
+// and a forward shroud sleeve (74 mm OD) carries the lens half of the telescoping shroud
+// (shroud_tube_tapered.scad) that runs back to the display-side light-shroud collar
+// (light_shroud_collar.scad). Alternative without a donor filter ring: lens_shroud_clamp_barrel.scad.
+// A circumferential groove takes a rubber band or tie,
 // and a raised lip at the display-side end keeps the tube from sliding off.
 //
 // Rear = lens side (Z = 0 on the print bed). Front = display side.
@@ -28,7 +30,7 @@ module adapter() {
     union() {
       // rear socket wall around the metal ring
       cylinder(h = z_collar, d = socket_od);
-      // forward shroud collar
+      // forward shroud sleeve
       translate([0, 0, z_collar - 0.01])
         cylinder(h = adapter_collar_h + 0.01, d = adapter_collar_od);
       // raised retention lip at the display-side end
@@ -41,7 +43,7 @@ module adapter() {
     // ring socket, open at the rear
     translate([0, 0, -1])
       cylinder(h = adapter_socket_depth + 1, d = socket_id);
-    // retention groove on the outside of the collar, below the lip
+    // retention groove on the outside of the shroud sleeve, below the lip
     translate([0, 0, z_top - adapter_lip_w - adapter_groove_w - 1.5])
       difference() {
         cylinder(h = adapter_groove_w, d = adapter_collar_od + 2 * adapter_lip_h + 2);
@@ -56,5 +58,5 @@ adapter();
 echo(str("Filter thread = ", lens_filter_thread, " mm; ring OD (VERIFY ON UNIT) = ", filter_ring_od, " mm"));
 echo(str("Socket ID = ", socket_id, " mm, depth = ", adapter_socket_depth, " mm"));
 echo(str("Clear aperture = ", adapter_clear_d, " mm"));
-echo(str("Overall height = ", z_top, " mm, collar OD = ", adapter_collar_od, " mm"));
+echo(str("Overall height = ", z_top, " mm, shroud sleeve OD = ", adapter_collar_od, " mm"));
 echo(str("Lens front barrel OD (VERIFY ON UNIT) = ", lens_front_barrel_od, " mm"));

@@ -176,7 +176,7 @@ ax.set_ylim(-rail_size - 16, plate_top + 24)
 ax = fig.add_axes([0.45, 0.05, 0.32, 0.38])
 ax.set_aspect("equal")
 ax.axis("off")
-ax.set_title("C  52 mm adapter, axial cross-section", fontsize=12, loc="left")
+ax.set_title("C  Lens-side 52 mm adapter, axial cross-section", fontsize=12, loc="left")
 socket_id = filter_ring_od + ring_fit
 socket_od = socket_id + 2 * socket_wall
 z_sh = socket_depth

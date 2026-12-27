@@ -7,9 +7,9 @@
 //   tilt  - tilting plate bolted to the BACK of the Waveshare carrier
 //
 // Carrier preparation: print the carrier WITHOUT its own base bracket and gussets:
-//   openscad -D carrier_include_base=false -o carrier_no_base.stl waveshare_16103_carrier.scad
+//   openscad -D carrier_include_base=false -o stl/waveshare_16103_carrier_no_base.stl waveshare_16103_carrier.scad
 // The carrier is bolted to the tilting plate through the 4 existing M3 light-shroud collar holes
-// (collar + carrier + tilting plate, M3 x 20 screws, nuts in recesses on the back of the tilting plate).
+// (display-side collar + carrier + tilting plate, M3 x 20 screws, nuts in recesses on the back of the tilting plate).
 // Fit the 8x M2.5x4 panel screws BEFORE attaching the tilting plate (their heads are recessed
 // in the carrier counterbores, 3.4 mm deep).
 //

@@ -10,8 +10,9 @@
 //
 // Local coordinates: X along the rails, Y centred across the bench, Z = 0 at the rail top.
 //
-// Print: matte black PETG, top face up, 0.2 mm layers, 4 perimeters, 40 % infill.
-//   openscad -o sled.stl camera_sled_2020.scad
+// Print: matte black PETG, flat top face down (guide ribs pointing up), 0.2 mm layers,
+// 4 perimeters, 40 % infill, no supports. The STL is exported with the ribs down, so flip it in the slicer.
+//   openscad -o stl/camera_sled_2020.stl camera_sled_2020.scad
 
 include <params.scad>
 

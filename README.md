@@ -69,7 +69,7 @@ flowchart LR
 | **Camera** | **Canon New F-1 + AE Motor Drive FN** | Motorized advance, **2.5 mm sub-miniature** remote socket (not Canon T3), 12× AA alkaline Battery Pack FN (no AA Ni-Cd), 6 V 4LR44 body battery. Compatible alternatives: Nikon F3 + MD-4, FM2/FE2 + MD-12, Olympus OM-2/OM-4 + MD-2. | [Camera compatibility](docs/camera_compatibility.md) |
 | **Lens** | **Canon New FD 100 mm f/4 Macro** | Native 1:2 without extension tubes, 0.45 m min focus, 52 mm filter thread, flat-field sharpness at f/5.6–f/8. Compact alternative: New FD 50 mm f/3.5 Macro. | [Optical setup](docs/optical_setup.md) |
 | **Display** | **Waveshare 5.5″ HDMI AMOLED (SKU 16103)** | 1920 × 1080 (~400 PPI, 0.0635 mm pitch), centred 3:2 crop **1620 × 1080 px** (~103.0 × 68.7 mm) with zero tile seams, 5 V Micro-USB. **Mounting screws must not exceed M2.5 × 4 mm.** Glossy glass requires a matte-black shroud. *(Optional fallback: tiled 2×3 SPI PMOLED via `--preset spi-2x3`.)* | [CAD & carrier](hardware/cad/README.md) |
-| **Optical bench** | **2020 aluminium extrusion frame** | 2× 700 mm parallel rails at 60 mm centre spacing (40 mm inner gap) bolted on top of 3× 300 mm under-rail cross members with 12× 90° cast L-brackets; 3D-printed camera sled, 3-point kinematic tip/tilt stage (±3°), and 52 mm shroud adapter. | [BOM](hardware/BOM.csv) · [Assembly guide](hardware/assembly_guide.md) |
+| **Optical bench** | **2020 aluminium extrusion frame** | 2× 700 mm parallel rails at 60 mm centre spacing (40 mm inner gap) bolted on top of 3× 300 mm under-rail cross members with 12× 90° cast L-brackets; 3D-printed camera sled, 3-point kinematic tip/tilt stage (±3°), display-side shroud collar, telescoping shroud tube, and lens-side shroud adapter (52 mm filter ring or barrel clamp). | [BOM](hardware/BOM.csv) · [Assembly guide](hardware/assembly_guide.md) |
 | **Controller** | **Raspberry Pi 4 / 5** | Fullscreen HDMI output (`fbdev` or `pygame`), GPIO trigger (BCM 17), offline storage. *(Optional ESP32 for SPI fallback.)* | [RPi display config](software/sequencer/rpi_config_waveshare16103.txt) |
 | **Shutter trigger** | **Custom 2-layer KiCad PC817 PCB** | Galvanically isolated optocoupler (6 mm creepage gap), 330 Ω input resistor, polarity jumper, 2.5 mm jack + parallel screw terminal. | [Trigger circuit](electronics/shutter_trigger.md) · [KiCad project](electronics/kicad/openfilmtext_trigger/README.md) |
 
@@ -92,7 +92,7 @@ Full calculations and test methodology: [docs/optical_setup.md](docs/optical_set
 
 ## Design drawings & PCB
 
-All 7 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric OpenSCAD models verified in CI, and the KiCad 9 trigger PCB ([`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md)) ships with ERC/DRC-clean Gerbers and drill files.
+All 11 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric OpenSCAD models verified in CI, including the display-to-lens light shroud ([assembly drawing](hardware/cad/drawings/light_shroud_assembly_drawing.png)), and the KiCad 9 trigger PCB ([`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md)) ships with ERC/DRC-clean Gerbers and drill files.
 
 | Optical bench (700 mm 2020 rails) | Waveshare 5.5″ AMOLED carrier plate |
 |---|---|
@@ -146,7 +146,7 @@ All CLI scripts support `--help`. See [software/README.md](software/README.md) f
 |---|---|
 | [`hardware/BOM.csv`](hardware/BOM.csv) | Complete bill of materials with rough unit cost estimates |
 | [`hardware/assembly_guide.md`](hardware/assembly_guide.md) | 2020 bench build, optical-axis centring, and mirror-trick coplanar alignment |
-| [`hardware/cad/`](hardware/cad/README.md) | Parametric OpenSCAD sources (`params.scad`), 7 printable `.stl` meshes, and dimensioned drawings |
+| [`hardware/cad/`](hardware/cad/README.md) | Parametric OpenSCAD sources (`params.scad`), 11 printable `.stl` meshes, and dimensioned drawings |
 | [`electronics/shutter_trigger.md`](electronics/shutter_trigger.md) | Optocoupler & reed-relay trigger circuits and Raspberry Pi 40-pin wiring |
 | [`electronics/motor_advance.md`](electronics/motor_advance.md) | Motor-drive timing and end-of-roll protection |
 | [`electronics/camera_pinouts.md`](electronics/camera_pinouts.md) | Remote-release connector pinouts and multimeter verification procedure |

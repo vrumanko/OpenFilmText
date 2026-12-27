@@ -121,7 +121,7 @@ object_distance      = focal_length * (1 + 1/magnification); // lens -> display,
 image_distance       = focal_length * (1 + magnification);   // lens -> film, thin lens ~135.0
 film_to_screen       = object_distance + image_distance;     // ~521.1
 
-// ---------------------------------------------------------------- light shroud collar
+// ---------------------------------------------------------------- display-side light-shroud collar
 collar_open_w        = crop_w + 2.0;  // 105.0 opening, 1.0 mm outside the 3:2 crop on each side
 collar_open_h        = crop_h + 1.2;  // 69.9 opening, 0.6 mm outside active height (top/bottom bezel is 3.03)
 collar_wall          = 3.0;
@@ -129,7 +129,8 @@ collar_depth         = 22.0;   // baffle depth toward the lens
 collar_flange_w      = panel_w + 2*carrier_margin_x; // matches carrier plate width
 collar_flange_h      = 100.0;
 collar_flange_t      = 4.0;
-collar_tube_lip_h    = 6.0;    // raised lip that locates the shroud tube
+collar_tube_lip_h    = 6.0;    // front lip height (axial) that locates the shroud sleeve
+collar_lip_raise     = 1.5;    // [DESIGN] radial step of the front lip beyond the baffle outer wall (retention step)
 collar_bolt_dx       = panel_w/2 + 6.0;  // M3 bolts outside the panel outline
 collar_bolt_dz       = 44.0;
 
@@ -212,10 +213,33 @@ adapter_ring_fit     = 0.3;   // [DESIGN] diametral clearance of the ring socket
 adapter_socket_wall  = 3.0;   // [DESIGN] wall around the ring socket
 adapter_socket_depth = 5.0;   // [DESIGN] depth of the ring socket
 adapter_clear_d      = 49.0;  // [DESIGN] clear aperture (>= 48 mm, no vignetting at 1:2.86)
-adapter_collar_od    = 74.0;  // [DESIGN] outer diameter of the shroud collar
-adapter_collar_h     = 16.0;  // [DESIGN] shroud collar height above the shoulder
+adapter_collar_od    = 74.0;  // [DESIGN] outer diameter of the lens-side shroud sleeve
+adapter_collar_h     = 16.0;  // [DESIGN] lens-side shroud sleeve height above the shoulder
 adapter_lip_h        = 2.5;   // [DESIGN] raised retention lip height (radial)
 adapter_lip_w        = 3.0;   // [DESIGN] raised retention lip width (axial)
 adapter_groove_depth = 1.2;   // [DESIGN] retention groove for a rubber band / tie
 adapter_groove_w     = 3.0;
-adapter_shoulder_t   = 3.0;   // [DESIGN] shoulder thickness between socket and collar
+adapter_shoulder_t   = 3.0;   // [DESIGN] shoulder thickness between socket and shroud sleeve
+
+// ---------------------------------------------------------------- telescoping light-shroud tube (shroud_tube_tapered.scad)
+// Two printed halves between the display-side collar and the lens-side shroud sleeve (74 mm OD,
+// shared by lens_shroud_adapter_52mm.scad and lens_shroud_clamp_barrel.scad).
+// Display half: rectangular socket over the raised collar lip -> round spigot.
+// Lens half: round socket over the spigot -> round socket over the lens-side shroud sleeve.
+shroud_wall            = 2.4;   // [DESIGN] wall thickness of both halves
+shroud_fit             = 0.6;   // [DESIGN] diametral / per-side sliding clearance at every slip joint
+shroud_display_len     = 180.0; // [DESIGN] display half length along the optical axis (<= 190 mm, prints upright)
+shroud_lens_len        = 180.0; // [DESIGN] lens half length along the optical axis (<= 190 mm, prints upright)
+shroud_spigot_od       = 96.0;  // [DESIGN] outer diameter of the round telescoping spigot / overlap zone
+shroud_overlap_nom     = 40.0;  // [DESIGN] nominal telescoping overlap (adjustable ~15-60 mm)
+
+// ---------------------------------------------------------------- lens barrel clamp shroud adapter (lens_shroud_clamp_barrel.scad)
+// Slip-on split-ring clamp on the lens front barrel: alternative to gluing a 52 mm filter ring.
+clamp_fit              = 0.4;   // [DESIGN] diametral clearance of the clamp bore on the barrel (before tightening)
+clamp_len              = 14.0;  // [DESIGN] clamp ring length along the barrel
+clamp_wall             = 4.0;   // [DESIGN] clamp ring wall
+clamp_slit_w           = 2.0;   // [DESIGN] split gap
+clamp_lug_t            = 7.0;   // [DESIGN] lug thickness along the clamp screw axis
+clamp_lug_w            = 12.0;  // [DESIGN] lug width along the optical axis
+clamp_lug_h            = 12.0;  // [DESIGN] lug height (radial)
+clamp_screw_offset     = 5.5;   // [DESIGN] screw axis distance outside the clamp outer surface

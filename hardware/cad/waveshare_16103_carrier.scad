@@ -8,13 +8,13 @@
 // Panel is held by 8x M2.5 screws from the BACK into the panel's M2.5 standoffs.
 // CRITICAL: panel screws must not exceed M2.5x4 mm (Waveshare wiki).
 //
-//   openscad -o carrier.stl waveshare_16103_carrier.scad
+//   openscad -o stl/waveshare_16103_carrier.stl waveshare_16103_carrier.scad
 
 include <params.scad>
 
 // true: carrier with its own base bracket on the rails (default, unchanged STL).
 // false: plate only, for bolting the carrier back to kinematic_tip_tilt_stage.scad
-//   openscad -D carrier_include_base=false -o carrier_no_base.stl waveshare_16103_carrier.scad
+//   openscad -D carrier_include_base=false -o stl/waveshare_16103_carrier_no_base.stl waveshare_16103_carrier.scad
 carrier_include_base = true;
 
 axis_z    = optical_axis_above_rail;          // panel / crop centre height above rail top

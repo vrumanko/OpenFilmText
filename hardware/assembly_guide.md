@@ -56,8 +56,8 @@ Mechanical assembly of the OpenFilmText optical bench. This guide describes the 
 
 Printed parts: [cad/kinematic_tip_tilt_stage.scad](cad/kinematic_tip_tilt_stage.scad) (base and tilting plate), drawing [cad/drawings/kinematic_and_shroud_adapter_drawing.png](cad/drawings/kinematic_and_shroud_adapter_drawing.png).
 
-1. Print the carrier **without** its base bracket and gussets: `openscad -D carrier_include_base=false -o carrier_no_base.stl waveshare_16103_carrier.scad`. Fit the panel with the 8x M2.5 x 4 mm screws **before** the tilting plate covers the back of the carrier (the screw heads sit recessed in the counterbores).
-2. Press the 3x M3 nuts into the hex traps on the back of the tilting plate. Bolt the light-shroud collar, the carrier and the tilting plate together through the 4 M3 collar holes with M3 x 20 mm screws; the nuts sit in the recesses on the back of the tilting plate.
+1. Print the carrier **without** its base bracket and gussets: `openscad -D carrier_include_base=false -o stl/waveshare_16103_carrier_no_base.stl waveshare_16103_carrier.scad`. Fit the panel with the 8x M2.5 x 4 mm screws **before** the tilting plate covers the back of the carrier (the screw heads sit recessed in the counterbores).
+2. Press the 3x M3 nuts into the hex traps on the back of the tilting plate. Bolt the display-side light-shroud collar, the carrier and the tilting plate together through the 4 M3 collar holes with M3 x 20 mm screws; the nuts sit in the recesses on the back of the tilting plate.
 3. Put one compression spring (OD 6-7 mm) on each of the 3 adjustment points between the tilting plate and the fixed plate, locating it in the spring seats. Insert the 3x M3 x 25 mm adjustment screws with M3 washers from behind the fixed plate and thread them into the trapped nuts until the nominal gap is about 12 mm at all three points.
 4. Bolt the base foot to the two 2020 rails with 2x M5 screws and T-nuts. The carrier cable notches and side window are repeated in the tilting plate; lead the cables down and back, and secure them so they cannot pull on the tilting plate.
 5. The 4 carrier nuts can be reached from behind through the access windows in the fixed plate.
@@ -102,11 +102,17 @@ Goal: film plane and display plane parallel.
 
 ## 7. Stray-light baffling and glare control
 
-1. Fit the printed light-shroud collar ([cad/light_shroud_collar.scad](cad/light_shroud_collar.scad)) to the carrier with 4x M3 screws, then build a shroud between the collar and the lens, and between the lens and camera if there are gaps (bellows).
-   **Lens end (52 mm adapter):** measure the outer diameter of your commercial 52 mm metal filter or step-up ring and set `filter_ring_od` in [cad/params.scad](cad/params.scad) before printing [cad/lens_shroud_adapter_52mm.scad](cad/lens_shroud_adapter_52mm.scad). Bond the ring into the rear socket with epoxy or CA glue (matte black inside), let it cure, then screw the ring onto the 52 mm filter thread of the FD 100mm f/4 Macro. Slide the matte-black shroud tube or bellows coming from the collar over the adapter collar, seat it against the raised lip, and secure it in the groove with a rubber band or tie. Check that the tube does not touch the focusing ring in a way that shifts focus, and leave enough slack for tip/tilt adjustment.
-2. Line the inside with matte black flocking; avoid shiny black plastic.
-3. Cover reflective metal parts near the optical path with matte black tape or paint.
-4. Darken the room during exposure. Check for light leaks by exposing a frame with the display showing all black; the negative should remain clear (base density only).
+1. Fit the printed **display-side light-shroud collar** ([cad/light_shroud_collar.scad](cad/light_shroud_collar.scad)) to the carrier with 4x M3 screws.
+2. Fit one **lens-side adapter** to the FD 100mm f/4 Macro (drawing [cad/drawings/light_shroud_assembly_drawing.png](cad/drawings/light_shroud_assembly_drawing.png)):
+   - **52 mm filter-ring adapter** ([cad/lens_shroud_adapter_52mm.scad](cad/lens_shroud_adapter_52mm.scad)): measure the outer diameter of your commercial 52 mm metal filter or step-up ring and set `filter_ring_od` in [cad/params.scad](cad/params.scad) before printing. Bond the ring into the rear socket with epoxy or CA glue (matte black inside), let it cure, then screw the ring onto the 52 mm filter thread.
+   - **Barrel-clamp adapter** ([cad/lens_shroud_clamp_barrel.scad](cad/lens_shroud_clamp_barrel.scad)), the alternative without a donor ring: measure the lens front barrel outer diameter and set `lens_front_barrel_od` in [cad/params.scad](cad/params.scad) before printing. Slip the split ring over the front barrel and tighten the 1x M3 x 12 screw and M3 nut across the lugs until the clamp holds without marking the barrel. The filter thread stays free.
+   Both lens-side adapters have the same 74 mm shroud sleeve with a groove and a raised lip.
+3. Fit the **telescoping shroud tube** ([cad/shroud_tube_tapered.scad](cad/shroud_tube_tapered.scad)). Slide the rectangular socket of the display half ([cad/stl/shroud_tube_display_half.stl](cad/stl/shroud_tube_display_half.stl)) over the raised lip of the display-side collar until its internal shoulder seats on the lip, and secure it with a rubber band or tape. Slide the overlap socket of the lens half ([cad/stl/shroud_tube_lens_half.stl](cad/stl/shroud_tube_lens_half.stl)) over the round spigot of the display half. Slide the lens end of the lens half over the lip of the lens-side shroud sleeve until its internal shoulder seats on the lip, and secure it in the sleeve groove with a rubber band or tie.
+4. Slide the overlap (nominal 40 mm, about 15-60 mm) so the shroud bridges the real focusing distance without touching the focusing ring, and leave enough overlap and play for the +/-3 degree tip/tilt adjustment of the display. Check that the tube does not shift focus.
+5. **Close the built-in eyepiece shutter of the Canon New F-1 Eye-Level Finder FN** (or cap the viewfinder eyepiece) before dark-shroud Bulb exposures. In this mode the shutter stays open while the display is black, so room light entering the eyepiece from outside the shroud can leak backward through the viewfinder onto the film.
+6. Line the inside with matte black flocking; avoid shiny black plastic.
+7. Cover reflective metal parts near the optical path with matte black tape or paint.
+8. Darken the room during exposure. Check for light leaks by exposing a frame with the display showing all black; the negative should remain clear (base density only).
 
 **Glossy cover glass (Waveshare 16103):** the panel is covered with glossy 6H toughened glass that reflects the lens, the camera body and any light in the room.
 
@@ -140,5 +146,6 @@ Goal: film plane and display plane parallel.
 - [ ] Display shows 1920 × 1080 fullscreen 1:1 in landscape.
 - [ ] Corner and centre focus acceptable on test exposures.
 - [ ] Shroud and anti-reflection mask fitted; all-black frame shows no light leaks or glass reflections.
+- [ ] Eye-Level Finder FN eyepiece shutter closed (or eyepiece capped) for dark-shroud Bulb exposures.
 - [ ] Trigger tested with a multimeter and then with the camera **without film**.
 - [ ] Cables strain-relieved and labelled.
