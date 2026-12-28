@@ -127,7 +127,8 @@ def paginate_file(text: str, font, font_size: int, margin: int = 24):
     header_h = max(line_h + 8, 48)
     footer_h = max(line_h + 8, 40)
     tiles = rf.build_tiles(args, char_w, line_h, header_h, footer_h)
-    pages = rf.paginate(text, tiles, "word", 4)
+    pages = rf.paginate(text, tiles, "word", 4, font)
+    rf.check_pages_fit(pages, tiles, font)  # nothing may run off the frame
     return args, tiles, pages, line_h, header_h, footer_h
 
 
@@ -147,7 +148,7 @@ def render_content(page, tiles, font, line_h, header_h, footer_h, header: str, f
     fg = 255
     for tile, lines in zip(tiles, page):
         for i, ln in enumerate(lines):
-            draw.text((tile.x0, tile.y0 + i * line_h), ln, font=font, fill=fg)
+            rf.draw_text(draw, (tile.x0, tile.y0 + i * line_h), ln, font, fill=fg)
     header_font, _ = rf.load_font(getattr(font, "path", None), 28)
     # Use the same face as body text when possible.
     try:
@@ -159,10 +160,10 @@ def render_content(page, tiles, font, line_h, header_h, footer_h, header: str, f
         footer_font = font.font_variant(size=22)
     except Exception:
         pass
-    draw.text((36, 10), rf.fit_label(header_font, header, ACTIVE_W - 72), font=header_font, fill=fg)
+    rf.draw_text(draw, (36, 10), rf.fit_label(header_font, header, ACTIVE_W - 72), header_font, fill=fg)
     draw.line([28, header_h - 4, ACTIVE_W - 28, header_h - 4], fill=fg, width=1)
     fw = rf.text_width(footer_font, footer)
-    draw.text((ACTIVE_W - 36 - fw, 1080 - footer_h + 6), footer, font=footer_font, fill=fg)
+    rf.draw_text(draw, (ACTIVE_W - 36 - fw, 1080 - footer_h + 6), footer, footer_font, fill=fg)
     rf.draw_fiducial(draw, 18, 18, 10, fg)
     rf.draw_fiducial(draw, ACTIVE_W - 18, 18, 10, fg)
     rf.draw_fiducial(draw, 18, 1080 - 18, 10, fg)
@@ -216,7 +217,7 @@ def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], arch
     small, _ = rf.load_font(font_path, 24)
 
     def put(xy, text, font):
-        draw.text(xy, text, font=font, fill=fg)
+        rf.draw_text(draw, xy, text, font, fill=fg)
         text_lines.append(text)
 
     y = 40
@@ -243,8 +244,8 @@ def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], arch
     # The header uses the row font, so "Frames" fits its column at every size.
     for c in range(cols):
         x = left + c * col_w
-        draw.text((x, y), "File", font=font, fill=fg)
-        draw.text((x + frames_dx, y), "Frames", font=font, fill=fg)
+        rf.draw_text(draw, (x, y), "File", font, fill=fg)
+        rf.draw_text(draw, (x + frames_dx, y), "Frames", font, fill=fg)
     text_lines.append(" ".join(["File Frames"] * cols))
     y += 40
     cells = [(rf.fit_label(font, r["file"], name_w), r["frames"]) for r in rows[:shown]]
@@ -255,9 +256,9 @@ def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], arch
         c, r = divmod(i, per_col)
         x = left + c * col_w
         yy = y + r * row_h
-        draw.text((x, yy), name, font=font, fill=fg)
+        rf.draw_text(draw, (x, yy), name, font, fill=fg)
         if frames:
-            draw.text((x + frames_dx, yy), frames, font=font, fill=fg)
+            rf.draw_text(draw, (x + frames_dx, yy), frames, font, fill=fg)
         grid[(r, c)] = f"{name} {frames}".rstrip()
     # Text file in visual reading order (row by row across the columns), the
     # way OCR reads the rendered page.
@@ -320,11 +321,15 @@ def roll_rows(roll_content: list[dict]) -> list[dict]:
     return out
 
 
-def roll_state(roll_dir: Path, mode: str, backend: str = "dry-run") -> tuple[str, int]:
-    """Return (status, completed count): 'none', 'partial', 'complete' or 'foreign'.
+def roll_state(roll_dir: Path, mode: str, backend: str = "dry-run",
+               max_frames: int | None = None) -> tuple[str, int]:
+    """Return (status, completed count): 'none', 'partial', 'complete',
+    'exhausted' or 'foreign'.
 
-    On a hardware backend, progress recorded by a dry run counts as 'none':
-    nothing of it is on film.
+    'exhausted': the film is full (every --max-frames release used) but the
+    state lists unshot_frames, left over after an interrupted exposure.
+    Nothing more can be shot on that roll. On a hardware backend, progress
+    recorded by a dry run counts as 'none': nothing of it is on film.
     """
     state = roll_dir / STATE_NAME
     if not state.is_file() or state.stat().st_size == 0:
@@ -340,7 +345,24 @@ def roll_state(roll_dir: Path, mode: str, backend: str = "dry-run") -> tuple[str
         return "foreign", 0
     completed = data.get("completed_frames") or []
     frames = len(json.loads(manifest.read_text(encoding="utf-8"))["frames"])
-    return ("complete" if len(completed) >= frames else "partial"), len(completed)
+    if len(completed) >= frames:
+        return "complete", len(completed)
+    limit = data.get("max_frames") if isinstance(data.get("max_frames"), int) else max_frames
+    try:
+        used = int(data.get("shutter_releases") or 0)
+    except (TypeError, ValueError):
+        used = 0
+    if roll_unshot_frames(data) and limit is not None and used >= limit:
+        return "exhausted", len(completed)
+    return "partial", len(completed)
+
+
+def roll_unshot_frames(data: dict) -> list[int]:
+    """Frame numbers a sequencer state records as left unshot (roll full)."""
+    unshot = data.get("unshot_frames") if isinstance(data, dict) else None
+    if not isinstance(unshot, list):
+        return []
+    return sorted(f for f in unshot if isinstance(f, int) and not isinstance(f, bool))
 
 
 def render_key(**fields) -> str:
@@ -348,7 +370,8 @@ def render_key(**fields) -> str:
 
 
 ROLL_DIR_RE = re.compile(r"^roll_\d+$")
-ROLL_FILE_RE = re.compile(r"^(frame_\d{4}\.(png|txt)|manifest\.json|sequencer_state\.json(\.tmp)?)$")
+ROLL_FILE_RE = re.compile(
+    r"^(frame_\d{4}\.(png|txt)|manifest\.json|sequencer_state\.json(\.tmp)?|run_log\.jsonl?)$")
 
 
 def _read_index(index_path: Path) -> dict | None:
@@ -381,6 +404,49 @@ def owned_roll_dirs(out: Path, index: dict | None) -> list[Path]:
     return owned
 
 
+def roll_dir_blocker(d: Path) -> str | None:
+    """Why --overwrite must not delete roll folder d, or None if it is safe:
+    it holds files the pipeline did not write (scans, notes, ...), or its
+    sequencer state records real (rpi/gpio) shooting progress."""
+    listed: set[str] = set()
+    manifest = d / "manifest.json"
+    if manifest.is_file():
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            for fr in data.get("frames") or []:
+                if isinstance(fr, dict):
+                    for k in ("file", "text_file"):
+                        if isinstance(fr.get(k), str):
+                            listed.add(fr[k])
+        except (OSError, ValueError, AttributeError):
+            pass
+    foreign = sorted(f.name + ("/" if f.is_dir() else "") for f in d.iterdir()
+                     if f.is_symlink() or not f.is_file()
+                     or not (ROLL_FILE_RE.match(f.name) or f.name in listed))
+    if foreign:
+        shown = ", ".join(foreign[:5]) + (" ..." if len(foreign) > 5 else "")
+        return (f"{d} holds files the pipeline did not write ({shown}). Move or back up these files "
+                "(keep scans and notes outside roll_<n> folders), then re-run with --overwrite")
+    state = d / STATE_NAME
+    if state.is_file() and state.stat().st_size:
+        try:
+            data = seqmod.read_state(state)
+        except ValueError:
+            data = {}
+        if not seqmod.is_dry_run_state(data) and data.get("backend") is not None:
+            done = data.get("completed_frames") or []
+            try:
+                releases = int(data.get("shutter_releases") or 0)
+            except (TypeError, ValueError):
+                releases = 0
+            if done or releases > 0:
+                return (f"{state} records real shooting progress on --backend {data.get('backend')} "
+                        f"({len(done)} completed frame(s), {releases} shutter release(s)); that roll is "
+                        "already (partly) on film. Back it up or remove the state file manually if you "
+                        "really want to replace this render, then re-run with --overwrite")
+    return None
+
+
 def prepare_out_dir(out: Path, key: str, overwrite: bool) -> str | None:
     """Make sure no stale frames from another render can be shot. Returns an error or None."""
     if out.exists() and not out.is_dir():
@@ -404,6 +470,10 @@ def prepare_out_dir(out: Path, key: str, overwrite: bool) -> str | None:
         return (f"{out} already holds a different archive render (other files or settings). "
                 "Use a new --out-dir, or --overwrite to delete its roll_<n> folders "
                 "(including sequencer state) first")
+    for d in roll_dirs:  # check every folder before deleting any
+        blocker = roll_dir_blocker(d)
+        if blocker:
+            return f"--overwrite refused: {blocker}"
     for d in roll_dirs:
         shutil.rmtree(d)
     if index_path.is_file():
@@ -613,17 +683,31 @@ def main(argv=None) -> int:
         return 0
 
     selected = args.roll
+    exhausted: list[tuple[int, list[int]]] = []  # (roll, unshot frames) skipped by --resume
     if args.resume and selected is None:
         for roll_no in range(1, total_rolls + 1):
-            status, _done = roll_state(out / f"roll_{roll_no:02d}", args.mode, args.backend)
+            roll_dir = out / f"roll_{roll_no:02d}"
+            status, _done = roll_state(roll_dir, args.mode, args.backend, args.frames_per_roll)
             if status == "foreign":
                 print(f"error: roll {roll_no:02d} has a sequencer state from different content or "
                       "settings; refusing to resume", file=sys.stderr)
                 return 2
+            if status == "exhausted":
+                unshot = roll_unshot_frames(seqmod.read_state(roll_dir / STATE_NAME))
+                exhausted.append((roll_no, unshot))
+                print(f"warning: roll {roll_no:02d} is full (all {args.frames_per_roll} releases used); "
+                      f"frame(s) {seqmod.format_frames(unshot)} were never shot. Skipping it; see "
+                      "'Leftover frames' in software/README.md to shoot them on a fresh roll",
+                      file=sys.stderr)
+                continue
             if status != "complete":
                 selected = roll_no
                 break
         if selected is None:
+            if exhausted:
+                print("all rolls finished, but some frames were never shot:", file=sys.stderr)
+                print_unshot_summary(out, exhausted)
+                return 3
             print("all rolls already completed")
             return 0
     if selected is None:
@@ -650,7 +734,20 @@ def main(argv=None) -> int:
     print("sequencer:", " ".join(cmd))
     sys.stdout.flush()
     proc = subprocess.run(cmd)
+    if exhausted:
+        print_unshot_summary(out, exhausted)
     return proc.returncode
+
+
+def print_unshot_summary(out: Path, exhausted: list[tuple[int, list[int]]]) -> None:
+    print("unshot frames on full rolls (shoot them on a fresh roll of film):", file=sys.stderr)
+    for roll_no, unshot in exhausted:
+        roll_dir = out / f"roll_{roll_no:02d}"
+        first = unshot[0] if unshot else 1
+        print(f"  roll {roll_no:02d}: frame(s) {seqmod.format_frames(unshot)} -> "
+              f"python software/sequencer/sequencer.py --manifest {roll_dir / 'manifest.json'} "
+              f"--start-frame {first} --state-file {out / f'leftover_roll_{roll_no:02d}_state.json'} "
+              "--new-state --backend rpi", file=sys.stderr)
 
 
 if __name__ == "__main__":

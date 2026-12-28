@@ -292,7 +292,9 @@ def find_unsupported_chars(text: str, font) -> list[str]:
         if ch in _LAYOUT_CONTROLS:
             continue
         cat = unicodedata.category(ch)
-        if cat in ("Cc", "Cf", "Cs", "Co", "Cn"):
+        # Zl/Zp (U+2028 LINE SEPARATOR, U+2029 PARAGRAPH SEPARATOR) are not
+        # line breaks for this renderer: they draw nothing or crash the layout.
+        if cat in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"):
             bad.add(ch)
             continue
         if ch == " " or cat == "Zs":
@@ -300,9 +302,37 @@ def find_unsupported_chars(text: str, font) -> list[str]:
         if cmap is not None:
             if ord(ch) not in cmap:
                 bad.add(ch)
+                continue
         elif notdef is not None and _glyph_key(font, ch) == notdef:
             bad.add(ch)
+            continue
+        if not _has_ink(font, ch, cat):
+            bad.add(ch)
     return sorted(bad)
+
+
+def _ink_mask(font, s: str):
+    try:
+        return font.getmask(s, **text_kwargs(font))
+    except TypeError:  # pragma: no cover - font API without features
+        return font.getmask(s)
+
+
+def _has_ink(font, ch: str, cat: str) -> bool:
+    """False for a visible-looking character that draws no pixels at all
+    (U+FFFC OBJECT REPLACEMENT CHARACTER, blank glyphs): it would vanish on film.
+
+    A combining mark is tested on a base letter, so a mark that adds ink to
+    'e' (U+0301 in e + U+0301) is accepted and one that changes nothing is not.
+    Characters the layout engine cannot handle at all are refused too.
+    """
+    try:
+        if cat in ("Mn", "Mc", "Me"):
+            base, marked = _ink_mask(font, "e"), _ink_mask(font, "e" + ch)
+            return (marked.size, bytes(marked)) != (base.size, bytes(base))
+        return _ink_mask(font, ch).getbbox() is not None
+    except Exception:  # noqa: BLE001 - e.g. "raqm_layout() failed"
+        return False
 
 
 def describe_chars(chars: list[str], limit: int = 20) -> str:
@@ -317,9 +347,56 @@ def describe_chars(chars: list[str], limit: int = 20) -> str:
     return "; ".join(parts)
 
 
+try:
+    from PIL import features as _pil_features
+    RAQM = bool(_pil_features.check("raqm"))
+except Exception:  # pragma: no cover - Pillow without the features module
+    RAQM = False
+
+# OpenType features switched off for archived text: ligatures ("!=" drawn as
+# one "≠" glyph, "->" as an arrow, ...) and contextual alternates would put
+# different characters on film than the frame text file and checksum hold.
+NO_LIGATURES = ("-liga", "-calt")
+
+
+def text_features(font) -> list[str] | None:
+    """Feature list to pass to Pillow for this font, or None.
+
+    Only Raqm layout applies OpenType features (and only it accepts the
+    argument); without Raqm Pillow's basic layout draws no ligatures anyway.
+    """
+    if not RAQM:
+        return None
+    try:
+        from PIL import ImageFont as _ImageFont
+    except ImportError:  # pragma: no cover
+        return None
+    if not isinstance(font, _ImageFont.FreeTypeFont):
+        return None
+    layout = getattr(font, "layout_engine", None)
+    if layout is not None and layout != getattr(_ImageFont, "Layout", _ImageFont).RAQM:
+        return None
+    return list(NO_LIGATURES)
+
+
+def text_kwargs(font) -> dict:
+    """Keyword arguments for draw.text / textlength / getlength / textbbox."""
+    feats = text_features(font)
+    return {"features": feats} if feats else {}
+
+
+def draw_text(draw, xy, text: str, font, **kwargs) -> None:
+    """draw.text() with ligatures and contextual alternates disabled."""
+    draw.text(xy, text, font=font, **text_kwargs(font), **kwargs)
+
+
 def text_width(font, s: str) -> float:
+    """Advance width of s in pixels, measured the way draw_text() lays it out."""
     if hasattr(font, "getlength"):
-        return float(font.getlength(s))
+        try:
+            return float(font.getlength(s, **text_kwargs(font)))
+        except TypeError:  # pragma: no cover - font API without features
+            return float(font.getlength(s))
     box = font.getbbox(s)
     return float(box[2] - box[0])
 
@@ -347,25 +424,89 @@ class TileArea:
     y0: int
     cols: int  # characters per line
     rows: int  # text lines
+    width_px: int = 0  # usable text width in pixels (0 = unknown: wrap by cols only)
 
 
-def wrap_paragraph(para: str, width: int, mode: str) -> list[str]:
+class LineFitter:
+    """Decides whether a line fits a tile: at most `cols` characters AND, when
+    a font is known, a measured width of at most `width_px` pixels.
+
+    The character limit keeps wrapping of ordinary monospace text exactly as
+    before; the pixel limit catches characters wider than one cell (CJK,
+    some Noto Sans Mono / FreeMono glyphs) that would otherwise run off the tile.
+    """
+
+    def __init__(self, cols: int, font=None, width_px: int = 0):
+        self.cols = max(1, int(cols))
+        self.font = font if width_px and width_px > 0 else None
+        self.width_px = width_px
+        self.cell = (width_px / self.cols) if self.font is not None else 0.0
+        self._char_w: dict[str, float] = {}
+
+    def char_width(self, ch: str) -> float:
+        w = self._char_w.get(ch)
+        if w is None:
+            w = self._char_w[ch] = text_width(self.font, ch)
+        return w
+
+    def width(self, s: str) -> float:
+        return text_width(self.font, s) if self.font is not None else float(len(s))
+
+    def fits(self, s: str) -> bool:
+        if len(s) > self.cols:
+            return False
+        if self.font is None or not s:
+            return True
+        # Fast path: every character no wider than one cell, so cols of them fit.
+        if all(self.char_width(c) <= self.cell for c in set(s)):
+            return True
+        return text_width(self.font, s) <= self.width_px
+
+    def longest_prefix(self, s: str) -> int:
+        """Length of the longest prefix of s that fits (binary search)."""
+        lo, hi = 0, min(len(s), self.cols)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self.fits(s[:mid]):
+                lo = mid
+            else:
+                hi = mid - 1
+        if lo == 0 and s:
+            ch = s[0]
+            raise ValueError(
+                f"character {describe_chars([ch])} is {self.char_width(ch):.0f} px wide, wider than "
+                f"the {self.width_px} px text width of a tile; use a smaller --font-size, a smaller "
+                "--margin or another font")
+        return lo
+
+
+def wrap_paragraph(para: str, width: int, mode: str, font=None, width_px: int = 0) -> list[str]:
     """Wrap a single paragraph (no newlines, tabs already expanded).
 
+    A line holds at most `width` characters and, when `font` and `width_px`
+    are given, at most `width_px` measured pixels (wide characters).
     Word wrap keeps leading indentation, runs of spaces and whitespace-only
     lines exactly; only the single space at a line break is dropped.
+    Raises ValueError if a single character is wider than `width_px`.
     """
     if para == "":
         return [""]
     if mode == "none":
         return [para]
+    fit = LineFitter(width, font, width_px)
     if mode == "char":
-        return [para[i:i + width] for i in range(0, len(para), width)]
+        lines = []
+        rest = para
+        while rest:
+            k = fit.longest_prefix(rest)
+            lines.append(rest[:k])
+            rest = rest[k:]
+        return lines
     lines: list[str] = []
     current: str | None = None  # None = nothing placed on this line yet
     for word in para.split(" "):
         candidate = word if current is None else current + " " + word
-        if len(candidate) <= width:
+        if fit.fits(candidate):
             current = candidate
             continue
         if current is not None and current.strip():
@@ -373,9 +514,10 @@ def wrap_paragraph(para: str, width: int, mode: str) -> list[str]:
         else:
             # Only indentation so far: keep it attached to the word.
             word = candidate
-        while len(word) > width:  # hard-break very long words
-            lines.append(word[:width])
-            word = word[width:]
+        while not fit.fits(word):  # hard-break very long (or very wide) words
+            k = fit.longest_prefix(word)
+            lines.append(word[:k])
+            word = word[k:]
         current = word
     lines.append(current if current is not None else "")
     return lines
@@ -396,12 +538,17 @@ def build_tiles(args, char_w: float, line_h: int, header_h: int, footer_h: int) 
                 raise ValueError(
                     f"tile row {r}, col {c} has no room for text (chars/line={cols}, lines={rows}); "
                     "reduce --font-size/--margin or increase --tile-w/--tile-h")
-            tiles.append(TileArea(r, c, tx + args.margin, ty + top, cols, rows))
+            tiles.append(TileArea(r, c, tx + args.margin, ty + top, cols, rows, int(avail_w)))
     return tiles
 
 
-def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list[list[list[str]]]:
-    """Distribute text into pages. Each page is a list (one per tile) of lines."""
+def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int,
+             font=None) -> list[list[list[str]]]:
+    """Distribute text into pages. Each page is a list (one per tile) of lines.
+
+    With a font, lines are wrapped by measured pixel width as well as by
+    character count, so wide characters never run off a tile.
+    """
     text = text.replace("\r\n", "\n").replace("\r", "\n").expandtabs(tab_size)
     paragraphs = text.split("\n")
     if paragraphs and paragraphs[-1] == "" and len(paragraphs) > 1:
@@ -411,7 +558,7 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
     p_idx = 0
     pending: list[str] = []  # wrapped lines of current paragraph not yet placed
     pending_para: str | None = None
-    pending_cols: int | None = None  # tile width the pending lines were wrapped for
+    pending_cols: tuple | None = None  # tile width the pending lines were wrapped for
 
     while True:
         page: list[list[str]] = []
@@ -419,23 +566,24 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
         for tile in tiles:
             tile_lines: list[str] = []
             # Re-wrap the remainder of a paragraph if this tile has a different width.
-            if pending and pending_para is not None and pending_cols != tile.cols:
+            tile_key = (tile.cols, tile.width_px)
+            if pending and pending_para is not None and pending_cols != tile_key:
                 if wrap == "word":
                     rest = " ".join(pending)
                 elif wrap == "char":
                     rest = "".join(pending)
                 else:
                     rest = pending[0]
-                pending = wrap_paragraph(rest, tile.cols, wrap)
-                pending_cols = tile.cols
+                pending = wrap_paragraph(rest, tile.cols, wrap, font, tile.width_px)
+                pending_cols = tile_key
             while len(tile_lines) < tile.rows:
                 if not pending:
                     if p_idx >= len(paragraphs):
                         done = True
                         break
                     pending_para = paragraphs[p_idx]
-                    pending = wrap_paragraph(pending_para, tile.cols, wrap)
-                    pending_cols = tile.cols
+                    pending = wrap_paragraph(pending_para, tile.cols, wrap, font, tile.width_px)
+                    pending_cols = tile_key
                     p_idx += 1
                     continue
                 tile_lines.append(pending.pop(0))
@@ -452,6 +600,31 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
         if done:
             break
     return pages
+
+
+def overflowing_lines(pages, tiles: list[TileArea], font) -> list[str]:
+    """Safety check after pagination: every line must fit its tile's text
+    width when measured with the font. Returns descriptions of lines that do not."""
+    problems = []
+    for p_no, page in enumerate(pages, start=1):
+        for tile, lines in zip(tiles, page):
+            if not tile.width_px:
+                continue
+            for l_no, ln in enumerate(lines, start=1):
+                w = text_width(font, ln)
+                if w > tile.width_px:
+                    problems.append(f"page {p_no}, tile r{tile.row}c{tile.col}, line {l_no}: "
+                                    f"{w:.0f} px > {tile.width_px} px ({ln[:40]!r})")
+    return problems
+
+
+def check_pages_fit(pages, tiles: list[TileArea], font) -> None:
+    """Raise ValueError if any line would run off its tile (text lost on film)."""
+    problems = overflowing_lines(pages, tiles, font)
+    if problems:
+        more = f" ... and {len(problems) - 5} more" if len(problems) > 5 else ""
+        raise ValueError(f"{len(problems)} line(s) are wider than the tile and would be cut off on "
+                         "film: " + "; ".join(problems[:5]) + more)
 
 
 def draw_fiducial(draw, cx: int, cy: int, size: int, color: int) -> None:
@@ -487,7 +660,7 @@ def render_page(args, page, tiles, font, frame_no: int, total: int, doc_hash: st
     content_parts: list[str] = []
     for tile, lines in zip(tiles, page):
         for i, ln in enumerate(lines):
-            draw.text((tile.x0, tile.y0 + i * line_h), ln, font=font, fill=fg)
+            draw_text(draw, (tile.x0, tile.y0 + i * line_h), ln, font, fill=fg)
             chars += len(ln)
         content_parts.append("\n".join(lines))
 
@@ -499,7 +672,7 @@ def render_page(args, page, tiles, font, frame_no: int, total: int, doc_hash: st
     if args.title:
         header += f" | {args.title}"
     hy = max(0, (header_h - line_h) // 2)
-    draw.text((hx0, hy), fit_label(font, header, hx1 - hx0), font=font, fill=fg)
+    draw_text(draw, (hx0, hy), fit_label(font, header, hx1 - hx0), font, fill=fg)
 
     footer = f"OFT | chars:{chars:05d}"
     if args.checksum:
@@ -507,7 +680,7 @@ def render_page(args, page, tiles, font, frame_no: int, total: int, doc_hash: st
         footer += f" | sha256:{frame_hash} | doc:{doc_hash[:8]}"
     footer = fit_label(font, footer, hx1 - hx0)
     fy = H - footer_h + max(0, (footer_h - line_h) // 2)
-    draw.text((hx1 - text_width(font, footer), fy), footer, font=font, fill=fg)
+    draw_text(draw, (hx1 - text_width(font, footer), fy), footer, font, fill=fg)
 
     if not args.no_fiducials:
         ox = args.margin + fid // 2 + 1
@@ -654,7 +827,18 @@ def main(argv=None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    pages = paginate(text, tiles, args.wrap, args.tab_size)
+    try:
+        pages = paginate(text, tiles, args.wrap, args.tab_size, font)
+        if args.wrap == "none":
+            clipped = overflowing_lines(pages, tiles, font)
+            if clipped:
+                print(f"warning: --wrap none: {len(clipped)} line(s) are wider than the tile and are "
+                      f"clipped (text lost), first: {clipped[0]}", file=sys.stderr)
+        else:
+            check_pages_fit(pages, tiles, font)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if args.max_frames and len(pages) > args.max_frames:
         print(f"warning: text needs {len(pages)} frames; limiting to {args.max_frames}", file=sys.stderr)
         pages = pages[:args.max_frames]

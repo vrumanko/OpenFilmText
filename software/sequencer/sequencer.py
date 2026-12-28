@@ -818,6 +818,9 @@ def parse_args(argv=None):
                    help="continue the roll recorded in --state-file (same frames only)")
     p.add_argument("--new-state", action="store_true",
                    help="discard an existing --state-file and start a new roll")
+    p.add_argument("--start-frame", type=int, default=None,
+                   help="shoot only frames with this index or higher (e.g. the unshot_frames left on a "
+                        "full roll, on a fresh roll of film with --new-state and a new --state-file)")
     p.add_argument("--advance-dwell-ms", type=int, default=1000, help="time to wait for motor advance")
     p.add_argument("--max-frames", type=int, default=36,
                    help="roll capacity in shutter releases (leader + frames, including frames "
@@ -923,6 +926,12 @@ def main(argv=None) -> int:
     except ValueError as exc:
         _print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.start_frame is not None:
+        last = max((f.index for f in frames), default=0)
+        if args.start_frame < 1 or args.start_frame > last:
+            _print(f"error: --start-frame must be between 1 and {last}", file=sys.stderr)
+            return 2
+        frames = [f for f in frames if f.index >= args.start_frame]
     if args.mode is None:
         args.mode = "dark-shroud"
     if args.mode == "dark-shroud" and args.bulb:

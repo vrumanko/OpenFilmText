@@ -251,9 +251,15 @@ python3 software/archive_pipeline.py notes.txt --out-dir output/archive --run-se
 
 Frame 01 of every roll is a cover / roll index (files with the same name are shown with their folder; very long lists switch to columns and end with "+N more"). Content frames start at frame 02 and carry `ROLL rr/tt | FR ff/nn | filename` plus a footer `SHA256:` prefix. Each `roll_XX/manifest.json` stores the SHA-256 of every PNG (`sha256`, checked by the sequencer before shooting) and of the frame's exact UTF-8 text (`text_sha256`); the text itself is written as `frame_NNNN.txt` for `verify_scan.py`. `archive_index.json` lists the rolls. `--frames-per-roll` is passed to the sequencer as `--max-frames`.
 
-Leading indentation, runs of spaces and whitespace-only lines are kept exactly. Characters the font cannot draw (for example CJK or emoji with DejaVu Sans Mono) and control characters stop the render with exit code 2 and a list of the code points, instead of becoming identical "missing glyph" boxes on film.
+Leading indentation, runs of spaces and whitespace-only lines are kept exactly. Characters the font cannot draw (for example CJK or emoji with DejaVu Sans Mono) and control characters stop the render with exit code 2 and a list of the code points, instead of becoming identical "missing glyph" boxes on film. The same applies to U+2028 LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR, and to any character whose glyph draws no pixels at all (for example U+FFFC OBJECT REPLACEMENT CHARACTER); use a normal newline instead.
+
+Text is drawn **without ligatures or contextual alternates** (OpenType features `-liga` and `-calt`, applied whenever Pillow has Raqm layout), so a font such as JetBrains Mono puts `!=`, `->` or `&&` on film as the separate characters that are in the frame text file and checksum, never as `≠` or `→`. Combining accents (`e` + U+0301) are still placed on their letter. The renderer, the pipeline and the calibration scripts all draw text this way.
+
+Lines are wrapped by **measured pixel width** as well as by character count, so characters wider than one cell (CJK with a CJK font, some Noto Sans Mono or FreeMono glyphs) wrap earlier instead of running off the frame. After pagination every line is measured again; if one would still be cut off, or a single character is wider than the text area, the render stops with exit code 2. For ordinary monospaced text the wrapping is unchanged.
 
 Re-rendering the same files with the same settings into the same `--out-dir` is allowed (that is how `--resume` works). A different archive or different settings in a used `--out-dir` is refused unless `--overwrite` is given, which deletes the old roll folders (including their sequencer state) first. `--overwrite` deletes only folders the pipeline created: those listed in `archive_index.json`, and `roll_<number>` folders that hold a `manifest.json` or only rendered frames. Other folders such as `roll_scans` are never touched. If an earlier render was interrupted (roll folders but no `archive_index.json`), the pipeline says so and asks for `--overwrite`.
+
+Before deleting anything, `--overwrite` checks every roll folder and **refuses (exit code 2, nothing deleted)** if one holds a file or folder the pipeline did not write (for example `roll_01/scans/neg.tif` or `roll_01/notes.md`; the pipeline writes only `manifest.json`, `sequencer_state.json`, `run_log.jsonl`, `frame_NNNN.png`, `frame_NNNN.txt` and the files listed in the manifest), or if its `sequencer_state.json` records real shooting progress on `--backend rpi/gpio` (completed frames or shutter releases). The message names what was found: move or back up those files (keep scans and notes outside `roll_<n>` folders), or remove the state file yourself if that roll really should be replaced. A dry-run state does not block `--overwrite`.
 
 The roll index (frame 01) text file lists the table row by row across the columns, the way OCR reads the page.
 
@@ -270,6 +276,20 @@ python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manife
 `--exposure-s` sets the fallback exposure in seconds when a manifest frame has no `exposure_s`. The checkpoint is written atomically at the start of the run, before every shutter release and right after every frame closes (before the advance wait). It stores a **content fingerprint** of the frames (order, content hashes, exposures, mode; the cover's render timestamp is ignored). `--resume` refuses a checkpoint whose fingerprint differs, so a different text can never be reported as "already shot". Starting without `--resume` while the checkpoint exists is refused; use `--new-state` to discard it deliberately (`archive_pipeline.py --new-state` passes it on).
 
 The checkpoint also records the backend (`backend`, `is_dry_run`). **A dry run never counts as film progress:** on `--backend rpi/gpio` a checkpoint written by `dry-run` is ignored and replaced (a note says so), both on a normal start and with `--resume`, so trying the dry run first never blocks the real run or makes `--resume` report "all rolls already completed". The other way round, a dry run refuses to change a checkpoint with real hardware progress; use another `--state-file` for it (or `--new-state` to discard the real progress on purpose). A failed start (for example GPIO unavailable or roll too long) leaves no empty checkpoint behind.
+
+### Leftover frames on a full roll
+
+A roll filled to `--max-frames` has no spare release, so after an interrupted exposure the last frame(s) of that roll cannot be shot on it (they are listed as `unshot_frames` in its `sequencer_state.json`). `archive_pipeline.py --resume` then **skips that roll with a warning** naming the roll and the unshot frames, and goes on with the next unfinished roll. When all other rolls are done it prints a summary of the unshot frames and exits with code 3 instead of "all rolls already completed".
+
+Shoot the leftover frames on a fresh roll of film with `sequencer.py --start-frame` (frames from that number to the end of the manifest) and a new, separate state file:
+
+```bash
+# Roll 01 left frame 36 unshot: load a fresh roll, then
+python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manifest.json \
+    --start-frame 36 --state-file output/archive/leftover_roll_01_state.json --new-state --backend dry-run
+```
+
+Use `--backend rpi` on the Raspberry Pi; add `--leader-frames` as for any fresh roll. Keep that state file outside the `roll_<n>` folders. To avoid the situation altogether, render with `--frames-per-roll 35` (or fewer) for a 36-exposure film, which leaves one spare release per roll.
 
 ## Fonts
 

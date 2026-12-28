@@ -37,7 +37,7 @@ RENDERER = HERE.parent / "renderer"
 if str(RENDERER) not in sys.path:
     sys.path.insert(0, str(RENDERER))
 
-from render_frame import load_font, text_width  # noqa: E402
+from render_frame import draw_text, load_font, text_width  # noqa: E402
 
 CANVAS = (1920, 1080)
 ACTIVE_W = 1620
@@ -185,23 +185,23 @@ def render_bracket_frame(item: dict, total: int, aperture: str, film_stock: str,
         header_font, font_name = load_font(font_path, header_size)
     if text_width(header_font, header) > max_w:
         raise ValueError("frame header does not fit the active area; shorten --film-stock/--aperture")
-    draw.text((left, 30), header, font=header_font, fill=fg)
+    draw_text(draw, (left, 30), header, header_font, fill=fg)
     draw.line([left, 86, right, 86], fill=fg, width=2)
 
     # Confusable glyph matrix, repeated at the frame font size and at +2 / +4 px.
     y = 104
-    draw.text((left, y), "CONFUSABLE GLYPHS", font=label_font, fill=fg)
+    draw_text(draw, (left, y), "CONFUSABLE GLYPHS", label_font, fill=fg)
     y += 32
     for size in (item["font_size"], item["font_size"] + 2, item["font_size"] + 4):
         glyph_font, _ = load_font(font_path, size)
         line = f"{size:>2}px  " + "   ".join([CONFUSABLES] * 3)
-        draw.text((left, y), fit_text(draw, line, glyph_font, max_w), font=glyph_font, fill=fg)
+        draw_text(draw, (left, y), fit_text(draw, line, glyph_font, max_w), glyph_font, fill=fg)
         y += size + 14
 
     y += 8
     draw.line([left, y, right, y], fill=fg, width=1)
     y += 12
-    draw.text((left, y), "ARCHIVAL TEXT SAMPLE", font=label_font, fill=fg)
+    draw_text(draw, (left, y), "ARCHIVAL TEXT SAMPLE", label_font, fill=fg)
     y += 32
 
     # Dense sample wrapped to the active width at the frame font size.
@@ -223,25 +223,25 @@ def render_bracket_frame(item: dict, total: int, aperture: str, film_stock: str,
         lines.append(current)
     line_h = item["font_size"] + 6
     for line in lines[:8]:
-        draw.text((left, y), line, font=sample_font, fill=fg)
+        draw_text(draw, (left, y), line, sample_font, fill=fg)
         y += line_h
 
     y += 10
     draw.line([left, y, right, y], fill=fg, width=1)
     y += 14
-    draw.text((left, y), "LINE PAIRS  1 px / 2 px", font=label_font, fill=fg)
+    draw_text(draw, (left, y), "LINE PAIRS  1 px / 2 px", label_font, fill=fg)
     y += 34
 
     # Horizontal and vertical 1 px and 2 px line pairs.
-    draw.text((left, y), "H 1px", font=small_font, fill=fg)
+    draw_text(draw, (left, y), "H 1px", small_font, fill=fg)
     draw_line_pairs(draw, left + 80, y, fg, vertical=False, pitch=1, count=18, length=280)
-    draw.text((left + 400, y), "H 2px", font=small_font, fill=fg)
+    draw_text(draw, (left + 400, y), "H 2px", small_font, fill=fg)
     draw_line_pairs(draw, left + 480, y, fg, vertical=False, pitch=2, count=14, length=280)
 
     vy = y + 70
-    draw.text((left, vy), "V 1px", font=small_font, fill=fg)
+    draw_text(draw, (left, vy), "V 1px", small_font, fill=fg)
     draw_line_pairs(draw, left + 80, vy, fg, vertical=True, pitch=1, count=22, length=90)
-    draw.text((left + 400, vy), "V 2px", font=small_font, fill=fg)
+    draw_text(draw, (left + 400, vy), "V 2px", small_font, fill=fg)
     draw_line_pairs(draw, left + 480, vy, fg, vertical=True, pitch=2, count=16, length=90)
 
     # Corner focus crosshairs inside the active 3:2 area.

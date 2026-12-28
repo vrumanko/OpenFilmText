@@ -144,7 +144,9 @@ python3 software/verify_scan.py output/archive/roll_01/frame_0002.png \
     --manifest output/archive/roll_01/manifest.json --frame 2 --ocr-text output/archive/roll_01/frame_0002.txt
 ```
 
-A dry run's checkpoint never counts as film progress: the real run (`--backend rpi`) ignores and replaces it, also with `--resume`. A roll filled to `--max-frames` (36 by default) has no spare release; after an interrupted exposure, `--resume` shoots the frames that still fit and names the ones left unshot (exit code 3). Render with `--frames-per-roll 35` to keep a reserve.
+A dry run's checkpoint never counts as film progress: the real run (`--backend rpi`) ignores and replaces it, also with `--resume`. A roll filled to `--max-frames` (36 by default) has no spare release; after an interrupted exposure, `--resume` shoots the frames that still fit and names the ones left unshot (exit code 3). The next `archive_pipeline.py --resume` skips that full roll with a warning and continues with roll 2, 3, ...; shoot the leftover frames on a fresh roll with `sequencer.py --manifest output/archive/roll_01/manifest.json --start-frame <first unshot frame> --state-file output/archive/leftover_roll_01_state.json --new-state` (details: [Leftover frames on a full roll](software/README.md#leftover-frames-on-a-full-roll)). Render with `--frames-per-roll 35` to keep a reserve.
+
+Text is drawn without ligatures (JetBrains Mono `!=` stays `!=` on film) and wrapped by measured width, so wide characters never run off the frame. `--overwrite` refuses to delete roll folders that hold your own files (scans, notes) or record real shooting progress.
 
 All CLI scripts support `--help`. See [software/README.md](software/README.md) for Raspberry Pi HDMI/GPIO flags, font selection ([software/fonts/README.md](software/fonts/README.md)), and test suite instructions (`pytest software/tests`).
 

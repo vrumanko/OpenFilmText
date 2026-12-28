@@ -14,6 +14,8 @@ At archival sizes (about 8-12 px on the panel, reduced onto film), these pairs a
 
 A monospaced font keeps columns aligned, which helps when checking checksums and tables. Prefer a face with a slashed or dotted zero and clearly different `1`, `l` and `I`. JetBrains Mono and IBM Plex Mono are good choices. DejaVu Sans Mono and Liberation Mono are widely available fallbacks.
 
+Programming ligatures (JetBrains Mono, Fira Code, Cascadia Code) are switched off when text is drawn (OpenType `-liga`, `-calt`), so every character appears on film as itself. Fonts with characters wider than one cell (CJK fonts, Noto Sans Mono, FreeMono) are fine: lines are wrapped by measured width.
+
 If `--font` is omitted, the renderer, the exposure-bracket generator and the archival pipeline search for installed fonts in this order:
 
 1. JetBrains Mono

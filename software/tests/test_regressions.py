@@ -1094,3 +1094,325 @@ class RetestCalibration(Tmp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+# --------------------------------------------------------------------------
+# Production-candidate report (report 3): P1-P5 (P6 is a drawing)
+# --------------------------------------------------------------------------
+def _find_font(*patterns, exclude=("Italic",)):
+    import glob
+    for pattern in patterns:
+        for path in sorted(glob.glob(pattern, recursive=True)):
+            if not any(x in path for x in exclude):
+                return path
+    return None
+
+
+JETBRAINS_MONO = _find_font("/usr/share/fonts/**/JetBrainsMono-Regular.ttf",
+                            "/usr/share/fonts/**/JetBrainsMono*.ttf")
+CJK_FONT = _find_font("/usr/share/fonts/**/NotoSansCJK-Regular.ttc", "/usr/share/fonts/**/wqy-zenhei.ttc",
+                      "/usr/share/fonts/**/NotoSansCJK*.ttc", "/usr/share/fonts/**/*CJK*.otf")
+NOTO_SANS_MONO = _find_font("/usr/share/fonts/**/NotoSansMono-Regular.ttf",
+                            "/usr/share/fonts/**/NotoSansMono*.ttf")
+CJK_TEXT = ("中文测试，这是一段很长的中文段落，用来检查宽字符的换行。" * 12 + "\n"
+            + "第二段：漢字と日本語のテキストも同じように扱われます。" * 8 + "\n")
+
+
+class FakeWideFont:
+    """Font stand-in: ASCII 10 px, CJK 20 px wide (no Raqm, no files)."""
+
+    def getlength(self, s, **_kw):
+        return float(sum(20 if ord(c) >= 0x2E80 else 10 for c in s))
+
+
+def _render(font, text, size=(300, 80), features=None, xy=(5, 5)):
+    from PIL import ImageDraw
+    img = Image.new("L", size, 0)
+    d = ImageDraw.Draw(img)
+    if features is False:
+        d.text(xy, text, font=font, fill=255)
+    else:
+        rf.draw_text(d, xy, text, font, fill=255)
+    return img
+
+
+class ReportThreeLigatures(Tmp):
+    """P1: OpenType ligatures and contextual alternates are switched off."""
+
+    def test_p1_features_passed_only_with_raqm(self):
+        font = rf.load_font(DEJAVU_MONO, 20)[0]
+        calls = []
+
+        class Recorder:
+            def text(self, xy, text, **kw):
+                calls.append(kw)
+
+        orig = rf.RAQM
+        try:
+            rf.RAQM = True
+            rf.draw_text(Recorder(), (0, 0), "a != b", font, fill=255)
+            if font.__class__.__name__ == "FreeTypeFont" and getattr(font, "layout_engine", None) == 1:
+                self.assertEqual(calls[-1]["features"], ["-liga", "-calt"])
+            rf.RAQM = False
+            rf.draw_text(Recorder(), (0, 0), "a != b", font, fill=255)
+            self.assertNotIn("features", calls[-1])
+            self.assertEqual(rf.text_kwargs(font), {})
+        finally:
+            rf.RAQM = orig
+
+    @unittest.skipUnless(rf.RAQM, "Pillow without Raqm draws no ligatures")
+    def test_p1_every_draw_call_disables_ligatures(self):
+        from PIL import ImageDraw, ImageFont
+        seen = []
+        orig_text = ImageDraw.ImageDraw.text
+
+        def spy(draw, xy, text, *a, **kw):
+            font = kw.get("font")
+            if isinstance(font, ImageFont.FreeTypeFont) and font.layout_engine == ImageFont.Layout.RAQM:
+                seen.append((text, kw.get("features")))
+            return orig_text(draw, xy, text, *a, **kw)
+
+        src = self.write("code.txt", "if (a != b && c -> d) { i++; }\n")
+        ImageDraw.ImageDraw.text = spy
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ap.main([str(src), "--out-dir", str(self.root / "arch")]), 0)
+                self.assertEqual(rf.main([str(src), "-o", str(self.root / "frames"), "--checksum"]), 0)
+                self.assertEqual(eb.main(["--frames", "4", "--output", str(self.root / "br")]), 0)
+                self.assertEqual(gtc.main(["--output", str(self.root / "chart.png")]), 0)
+        finally:
+            ImageDraw.ImageDraw.text = orig_text
+        self.assertGreater(len(seen), 20)
+        bad = [t for t, f in seen if f != ["-liga", "-calt"]]
+        self.assertEqual(bad, [], "draw.text calls without features=['-liga', '-calt']")
+
+    @unittest.skipUnless(JETBRAINS_MONO and rf.RAQM, "JetBrains Mono with Raqm not installed")
+    def test_p1_jetbrains_neq_is_two_characters(self):
+        font = rf.load_font(JETBRAINS_MONO, 40)[0]
+        for pair in ("!=", "->", "&&", "//"):
+            drawn = _render(font, pair).tobytes()
+            ligature = _render(font, pair, features=False).tobytes()
+            self.assertNotEqual(drawn, ligature, f"{pair}: the font has no ligature to disable")
+            img = _render(font, pair[0])
+            from PIL import ImageDraw
+            rf.draw_text(ImageDraw.Draw(img), (5 + rf.text_width(font, pair[0]), 5), pair[1], font, fill=255)
+            self.assertEqual(drawn, img.tobytes(), f"{pair} is not drawn as two separate characters")
+        self.assertEqual(rf.text_width(font, "!="), 2 * rf.text_width(font, "!"))
+
+    def test_p1_combining_accents_still_render(self):
+        font = rf.load_font(DEJAVU_MONO, 40)[0]
+        e, accented = _render(font, "e"), _render(font, "e\u0301")
+        self.assertNotEqual(e.tobytes(), accented.tobytes())
+        self.assertLess(accented.getbbox()[1], e.getbbox()[1], "accent not drawn above the e")
+        self.assertEqual(rf.text_width(font, "cafe\u0301"), rf.text_width(font, "cafe"))
+        if DEJAVU_MONO:  # DejaVu has no ligatures: output identical to plain Pillow
+            self.assertEqual(_render(font, "cafe\u0301 != ->").tobytes(),
+                             _render(font, "cafe\u0301 != ->", features=False).tobytes())
+
+
+class ReportThreeWideCharacters(Tmp):
+    """P2: lines are wrapped by measured width; nothing runs off a tile."""
+
+    def test_p2_wide_glyphs_wrap_by_pixel_width(self):
+        tiles = [rf.TileArea(0, 0, 0, 0, cols=10, rows=4, width_px=100),
+                 rf.TileArea(0, 1, 0, 0, cols=10, rows=4, width_px=100)]
+        text = "ab " + "中" * 23 + " cd\nxy\n"
+        font = FakeWideFont()
+        for wrap in ("word", "char"):
+            pages = rf.paginate(text, tiles, wrap, 4, font)
+            lines = [ln for page in pages for tl in page for ln in tl]
+            self.assertTrue(all(font.getlength(ln) <= 100 for ln in lines), (wrap, lines))
+            self.assertEqual(rf.overflowing_lines(pages, tiles, font), [])
+            self.assertEqual("".join(lines).replace(" ", ""), text.replace("\n", "").replace(" ", ""))
+        # Without measuring (old behaviour) the CJK lines would be 10 cells = 200 px.
+        old = rf.paginate(text, tiles, "char", 4)
+        self.assertTrue(rf.overflowing_lines(old, tiles, font))
+        with self.assertRaises(ValueError):
+            rf.check_pages_fit(old, tiles, font)
+
+    def test_p2_glyph_wider_than_tile_is_refused(self):
+        tiles = [rf.TileArea(0, 0, 0, 0, cols=10, rows=4, width_px=15)]
+        with self.assertRaisesRegex(ValueError, "wider than the 15 px"):
+            rf.paginate("a中b", tiles, "word", 4, FakeWideFont())
+
+    def test_p2_monospace_wrapping_unchanged(self):
+        font = rf.load_font(DEJAVU_MONO, 12)[0]
+        args = rf.argparse.Namespace(cols=2, rows=3, tile_w=256, tile_h=256, margin=6)
+        char_w, line_h = rf.cell_metrics(font, 1.0)
+        tiles = rf.build_tiles(args, char_w, line_h, line_h + 4, line_h + 4)
+        text = ("def f(x):\n    if x != 0:\n        return x -> y  # Žluťoučký kůň e\u0301\n\n   \n"
+                + "lorem ipsum dolor sit amet " * 40 + "\n" + "x" * 150 + "\n") * 3
+        for wrap in ("word", "char"):
+            self.assertEqual(rf.paginate(text, tiles, wrap, 4, font), rf.paginate(text, tiles, wrap, 4), wrap)
+        lines = [ln for page in rf.paginate(text, tiles, "word", 4, font) for tl in page for ln in tl]
+        self.assertIn("    if x != 0:", lines)
+        self.assertIn("   ", lines)
+
+    @unittest.skipUnless(CJK_FONT, "no CJK font installed")
+    def test_p2_cjk_renderer_and_pipeline_lose_nothing(self):
+        src = self.write("cjk.txt", CJK_TEXT)
+        font = rf.load_font(CJK_FONT, 20)[0]
+        tile_w = 1620 - 2 * 24
+        expected = CJK_TEXT.replace("\n", "")
+        # Archive pipeline: frame text files rebuild the input, every line fits.
+        out = self.root / "arch"
+        proc = run([PIPELINE, src, "--out-dir", out, "--font", CJK_FONT, "--font-size", "20"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        texts = sorted((out / "roll_01").glob("frame_*.txt"))[1:]  # skip the roll index
+        lines = [ln for t in texts for ln in t.read_text(encoding="utf-8").split("\n")]
+        self.assertEqual("".join(lines), expected)
+        self.assertTrue(all(rf.text_width(font, ln) <= tile_w for ln in lines))
+        self.assertGreater(max(len(ln) for ln in lines), 40)
+        # Standalone renderer: same pagination, same check.
+        proc = run([RENDERER, src, "-o", self.root / "frames", "--font", CJK_FONT, "--font-size", "20"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        args = rf.argparse.Namespace(cols=1, rows=1, tile_w=1620, tile_h=1080, margin=24)
+        char_w, line_h = rf.cell_metrics(font, 1.0)
+        tiles = rf.build_tiles(args, char_w, line_h, line_h + 4, line_h + 4)
+        pages = rf.paginate(CJK_TEXT, tiles, "word", 4, font)
+        self.assertEqual(rf.overflowing_lines(pages, tiles, font), [])
+        self.assertEqual("".join(ln for p in pages for tl in p for ln in tl), expected)
+        self.assertTrue(rf.overflowing_lines(rf.paginate(CJK_TEXT, tiles, "word", 4), tiles, font),
+                        "test text no longer exercises wide characters")
+
+    @unittest.skipUnless(NOTO_SANS_MONO, "Noto Sans Mono not installed")
+    def test_p2_noto_wide_latin_fits(self):
+        src = self.write("dz.txt", "\u01c4" * 300 + "\n")
+        out = self.root / "arch"
+        proc = run([PIPELINE, src, "--out-dir", out, "--font", NOTO_SANS_MONO])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        font = rf.load_font(NOTO_SANS_MONO, 12)[0]
+        lines = (out / "roll_01" / "frame_0002.txt").read_text(encoding="utf-8").split("\n")
+        self.assertEqual("".join(lines), "\u01c4" * 300)
+        self.assertTrue(all(rf.text_width(font, ln) <= 1620 - 48 for ln in lines))
+
+
+class ReportThreeInvisibleCharacters(Tmp):
+    """P4: U+2028, U+2029 and U+FFFC are refused cleanly."""
+
+    def test_p4_separators_and_blank_glyphs_refused(self):
+        fonts = [DEJAVU_MONO] + ([NOTO_SANS_MONO] if NOTO_SANS_MONO else [])
+        for font_path in fonts:
+            font = rf.load_font(font_path, 12)[0]
+            bad = rf.find_unsupported_chars("a\u2028b\u2029c", font)
+            self.assertEqual(bad, ["\u2028", "\u2029"], font_path)
+            self.assertEqual(rf.find_unsupported_chars("cafe\u0301 \u00e9 x\ty\n", font), [], font_path)
+        self.assertIn("\ufffc", rf.find_unsupported_chars("x\ufffc", rf.load_font(DEJAVU_MONO, 12)[0]))
+        for ch in ("\u2028", "\u2029", "\ufffc"):
+            src = self.write(f"u{ord(ch):04x}.txt", f"before{ch}after\n")
+            for cmd in ([PIPELINE, src, "--out-dir", self.root / f"a{ord(ch):x}", "--font", DEJAVU_MONO],
+                        [RENDERER, src, "-o", self.root / f"r{ord(ch):x}", "--font", DEJAVU_MONO]):
+                proc = run(cmd)
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertIn(f"U+{ord(ch):04X}", proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+        if NOTO_SANS_MONO:
+            src = self.write("zp.txt", "x\u2029y\n")
+            proc = run([PIPELINE, src, "--out-dir", self.root / "noto", "--font", NOTO_SANS_MONO])
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertNotIn("raqm_layout", proc.stderr)
+        src = self.write("accent.txt", "cafe\u0301\n")
+        proc = run([PIPELINE, src, "--out-dir", self.root / "ok", "--font", DEJAVU_MONO])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
+class ReportThreeOverwrite(Tmp):
+    """P5: --overwrite never deletes user files or real shooting progress."""
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.write("a.txt", "first\n")
+        self.b = self.write("b.txt", "second\n")
+        self.out = self.root / "out"
+        self.assertEqual(run([PIPELINE, self.a, "--out-dir", self.out]).returncode, 0)
+
+    def overwrite(self):
+        return run([PIPELINE, self.b, "--out-dir", self.out, "--overwrite"])
+
+    def test_p5_user_files_block_overwrite(self):
+        for rel in ("scans/neg.tif", "notes.md"):
+            path = self.out / "roll_01" / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"precious")
+            proc = self.overwrite()
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn(rel.split("/")[0], proc.stderr)
+            self.assertIn("did not write", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertEqual(path.read_bytes(), b"precious")
+            self.assertTrue((self.out / "roll_01" / "manifest.json").is_file())
+            shutil_rm = path.parent if rel.startswith("scans") else path
+            if shutil_rm.is_dir():
+                import shutil
+                shutil.rmtree(shutil_rm)
+            else:
+                shutil_rm.unlink()
+        self.assertEqual(self.overwrite().returncode, 0)
+
+    def test_p5_hardware_progress_blocks_overwrite(self):
+        state = self.out / "roll_01" / "sequencer_state.json"
+        state.write_text(json.dumps({"backend": "rpi", "is_dry_run": False, "completed_frames": [1, 2],
+                                     "shutter_releases": 3}))
+        proc = self.overwrite()
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("real shooting progress", proc.stderr)
+        self.assertIn("rpi", proc.stderr)
+        self.assertTrue(state.is_file())
+        # A dry-run state is no film progress: overwrite proceeds.
+        state.unlink()
+        proc = run([PIPELINE, self.a, "--out-dir", self.out, "--run-sequencer"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(state.read_text())["backend"], "dry-run")
+        proc = self.overwrite()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(state.exists())
+
+
+class ReportThreeResume(Tmp):
+    """P3: --resume skips a full roll with unshot frames and moves on."""
+
+    def test_p3_resume_moves_past_exhausted_roll(self):
+        _a, tiles, _p, *_ = ap.paginate_file("x", rf.load_font(None, 12)[0], 12)
+        per_page = tiles[0].rows
+        src = self.write("long.txt", "".join(f"line {i}\n" for i in range(6 * per_page)))
+        out = self.root / "arch"
+        fpr = 3
+        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((out / "roll_03" / "manifest.json").is_file())
+        self.assertFalse((out / "roll_04").exists())
+        roll1 = out / "roll_01"
+        st = roll1 / "sequencer_state.json"
+        seq = [*map(str, ["--manifest", roll1 / "manifest.json", "--backend", "dry-run", "--state-file", st,
+                          "--mode", "dark-shroud", "--max-frames", fpr]), "--quiet"]
+        with Interrupt("display", 2), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sequencer.main(seq), 1)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sequencer.main([*seq, "--resume"]), 3)
+        unshot = json.loads(st.read_text())["unshot_frames"]
+        self.assertEqual(unshot, [3])
+        self.assertEqual(ap.roll_state(roll1, "dark-shroud", "dry-run", fpr)[0], "exhausted")
+
+        for roll in ("roll_02", "roll_03"):
+            proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr, "--run-sequencer", "--resume"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("roll 01 is full", proc.stderr)
+            self.assertIn("frame(s) 3 were never shot", proc.stderr)
+            self.assertIn(f"{roll}/manifest.json", proc.stdout)
+            done = json.loads((out / roll / "sequencer_state.json").read_text())["completed_frames"]
+            self.assertEqual(done, [1, 2, 3])
+        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr, "--run-sequencer", "--resume"])
+        self.assertEqual(proc.returncode, 3, proc.stderr)
+        self.assertIn("some frames were never shot", proc.stderr)
+        self.assertIn("--start-frame 3", proc.stderr)
+        # The documented way to shoot the leftovers on a fresh roll.
+        left = self.root / "leftover_state.json"
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc = sequencer.main(["--manifest", str(roll1 / "manifest.json"), "--start-frame", "3",
+                                 "--state-file", str(left), "--new-state", "--quiet"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(left.read_text())["completed_frames"], [3])
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sequencer.main(["--manifest", str(roll1 / "manifest.json"),
+                                             "--start-frame", "9", "--quiet"]), 2)

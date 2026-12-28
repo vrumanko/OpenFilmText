@@ -71,7 +71,7 @@ def draw_line_pairs(d, x, y, w, h, pitches, color, horizontal_bars=False, font=N
                 d.rectangle([x, yy, x + w - 1, yy + p - 1], fill=color)
                 yy += 2 * p
             if font:
-                d.text((x, y + group_h + 2), f"{p}px", font=font, fill=label_color)
+                render_frame.draw_text(d, (x, y + group_h + 2), f"{p}px", font=font, fill=label_color)
             y += group_h + (font.size + 4 if hasattr(font, "size") else 12)
         else:
             xx = x
@@ -79,7 +79,7 @@ def draw_line_pairs(d, x, y, w, h, pitches, color, horizontal_bars=False, font=N
                 d.rectangle([xx, y, xx + p - 1, y + h - 1], fill=color)
                 xx += 2 * p
             if font:
-                d.text((x, y + h + 2), f"{p}px", font=font, fill=label_color)
+                render_frame.draw_text(d, (x, y + h + 2), f"{p}px", font=font, fill=label_color)
             x += group_w + gap_between
     return y if horizontal_bars else x
 
@@ -121,23 +121,23 @@ def generate(args) -> Image.Image:
 
     # Title
     title = "OpenFilmText CALIBRATION"
-    d.text((cx, m), title, font=label_font, fill=fg, anchor="mm")
-    d.text((cx, m + base + 4), f"{W}x{H}px", font=load_font(args.font, max(6, base * 2 // 3)),
-           fill=fg, anchor="mm")
+    render_frame.draw_text(d, (cx, m), title, font=label_font, fill=fg, anchor="mm")
+    render_frame.draw_text(d, (cx, m + base + 4), f"{W}x{H}px",
+                           font=load_font(args.font, max(6, base * 2 // 3)), fill=fg, anchor="mm")
 
     pitches = [int(p) for p in args.pitches.split(",") if p.strip()]
     small = load_font(args.font, max(6, base * 2 // 3))
 
     # Vertical line-pair groups (measure horizontal resolution)
     y = m + ch + base * 2
-    d.text((m, y), "V line pairs (bar width px)", font=small, fill=fg)
+    render_frame.draw_text(d, (m, y), "V line pairs (bar width px)", font=small, fill=fg)
     y += base + 2
     bar_h = max(12, H // 14)
     draw_line_pairs(d, m, y, W, bar_h, pitches, fg, horizontal_bars=False, font=small)
     y += bar_h + base + 6
 
     # Horizontal line-pair groups (measure vertical resolution), left side
-    d.text((m, y), "H line pairs", font=small, fill=fg)
+    render_frame.draw_text(d, (m, y), "H line pairs", font=small, fill=fg)
     y_h = y + base + 2
     group_w = max(20, W // 8)
     yy = y_h
@@ -147,13 +147,13 @@ def generate(args) -> Image.Image:
             break
         for i in range(5):
             d.rectangle([m, yy + i * 2 * p, m + group_w, yy + i * 2 * p + p - 1], fill=fg)
-        d.text((m + group_w + 4, yy), f"{p}px", font=small, fill=fg)
+        render_frame.draw_text(d, (m + group_w + 4, yy), f"{p}px", font=small, fill=fg)
         yy += gh + max(4, base // 2)
 
     # Micro-text ladder, right of the horizontal groups
     tx = m + group_w + max(30, W // 10)
     ty = y
-    d.text((tx, ty), "Micro-text ladder", font=small, fill=fg)
+    render_frame.draw_text(d, (tx, ty), "Micro-text ladder", font=small, fill=fg)
     ty += base + 2
     sizes = [int(s) for s in args.text_sizes.split(",") if s.strip()]
     sample = "0O1lI5S8B rn m ;: e a g OpenFilmText 0123456789"
@@ -164,9 +164,9 @@ def generate(args) -> Image.Image:
             break
         line = f"{s:>2} {sample}"
         # Clip the sample so the ladder never runs past the alignment border.
-        while line and d.textlength(line, font=f) > max_x - tx:
+        while line and render_frame.text_width(f, line) > max_x - tx:
             line = line[:-1]
-        d.text((tx, ty), line, font=f, fill=fg)
+        render_frame.draw_text(d, (tx, ty), line, font=f, fill=fg)
         ty += int(s * 1.35) + 2
 
     # Radial star near bottom centre/right
