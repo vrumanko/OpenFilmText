@@ -9,7 +9,9 @@ of facet ordering:
   - bounding box, within 0.01 mm
 It also checks that every fresh mesh is manifold (each edge shared by exactly two
 triangles, consistently oriented), that OpenSCAD reports no warnings or errors, and
-that hardware/cad/stl/ contains no STL that is not produced by this list.
+that hardware/cad/stl/ contains no STL that is not produced by this list, and that
+every part is grounded in its print orientation (Z_min = 0). Finally it runs the
+assembly / interference check, check_assembly.py (skip with --no-assembly).
 
 Usage (from the repository root or from hardware/cad):
   python3 hardware/cad/check_stl_sync.py [--openscad openscad] [--keep DIR]
@@ -104,6 +106,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--openscad", default=os.environ.get("OPENSCAD", "openscad"))
     ap.add_argument("--keep", help="directory for the freshly compiled STLs (default: temporary)")
+    ap.add_argument("--no-assembly", action="store_true",
+                    help="skip the assembly / interference check (check_assembly.py)")
     args = ap.parse_args()
 
     out_dir = args.keep or tempfile.mkdtemp(prefix="oft_stl_sync_")
@@ -128,6 +132,9 @@ def main():
             bad = manifold_problems(ft)
             if bad:
                 problems.append(f"fresh mesh not manifold ({bad} bad directed edges)")
+            zmin = bbox(ft)[0][2] if ft else float("nan")
+            if not abs(zmin) <= TOL:
+                problems.append(f"not grounded: Z_min = {zmin:.3f} (print orientation must start at Z = 0)")
             if not os.path.exists(committed):
                 problems.append("committed STL missing")
             else:
@@ -149,7 +156,9 @@ def main():
             ntri = len(ft)
         else:
             ntri = 0
-        status = "PASS (in sync, manifold)" if not problems else "FAIL: " + "; ".join(problems)
+            zmin = float("nan")
+        status = (f"PASS (in sync, manifold, Z_min={zmin:.3f})" if not problems
+                  else "FAIL: " + "; ".join(problems))
         print(f"{stl_name:40s} {ntri:6d}  {status}")
         failures += bool(problems)
         passed += not problems
@@ -162,12 +171,18 @@ def main():
 
     if not args.keep:
         shutil.rmtree(out_dir, ignore_errors=True)
-    print(f"{passed}/{len(PARTS)} STL files in sync and manifold")
+    print(f"{passed}/{len(PARTS)} STL files in sync, manifold and grounded at Z_min = 0")
     if failures:
         print(f"STL sync check FAILED ({failures} problem(s))")
-        return 1
-    print("STL sync check PASSED")
-    return 0
+    else:
+        print("STL sync check PASSED")
+    if not args.no_assembly:
+        print()
+        print("Assembly / interference check (check_assembly.py):", flush=True)
+        rc = subprocess.run([sys.executable, os.path.join(HERE, "check_assembly.py"),
+                             "--openscad", args.openscad]).returncode
+        failures += rc != 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

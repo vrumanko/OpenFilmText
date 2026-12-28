@@ -9,8 +9,9 @@
 //
 // Two printed parts:
 //   display_half - rectangular socket that slides over the collar's raised retention lip
-//                  (114.0 x 78.9) until an internal shoulder seats on the lip's front face;
-//                  the socket wall overlaps the lip by 6 mm. Tapers to a round spigot
+//                  (114.0 x 78.9) until the lip's front edge seats on a 45 degree internal
+//                  shoulder (printable without supports); the socket wall overlaps the lip
+//                  by about 6.6 mm. Tapers to a round spigot
 //                  (OD shroud_spigot_od = 96 mm).
 //   lens_half    - round socket that slides over that spigot (telescoping overlap,
 //                  nominal shroud_overlap_nom = 40 mm, adjustable about 15-60 mm),
@@ -46,6 +47,7 @@ sock_in_h  = lip_out_h + 2 * fit;   // 80.1
 // internal shoulder opening: smaller than the lip, larger than the collar opening
 stop_w     = collar_open_w + 2.0;   // 107.0
 stop_h     = collar_open_h + 2.0;   // 71.9
+shoulder_h = max(sock_in_w - stop_w, sock_in_h - stop_h) / 2;   // 4.1: 45 degree shoulder
 sock_out_w = sock_in_w + 2 * wall;
 sock_out_h = sock_in_h + 2 * wall;
 
@@ -88,8 +90,13 @@ module display_half() {
     }
     union() {
       translate([0, 0, -1]) linear_extrude(sd + 1) rrect(sock_in_w, sock_in_h, 3);
+      // 45 degree internal shoulder from the socket to the stop opening
       hull() {
-        translate([0, 0, sd - 0.01]) linear_extrude(0.01) rrect(stop_w, stop_h, 3);
+        translate([0, 0, sd - 0.01]) linear_extrude(0.01) rrect(sock_in_w, sock_in_h, 3);
+        translate([0, 0, sd + shoulder_h]) linear_extrude(0.01) rrect(stop_w, stop_h, 3);
+      }
+      hull() {
+        translate([0, 0, sd + shoulder_h]) linear_extrude(0.01) rrect(stop_w, stop_h, 3);
         translate([0, 0, z_spig]) linear_extrude(0.01) circle(d = spig_id);
       }
       translate([0, 0, z_spig - 0.01]) linear_extrude(spig_len + 1.01) circle(d = spig_id);

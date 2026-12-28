@@ -9,21 +9,28 @@
 // Carrier preparation: print the carrier WITHOUT its own base bracket and gussets:
 //   openscad -D carrier_include_base=false -o stl/waveshare_16103_carrier_no_base.stl waveshare_16103_carrier.scad
 // The carrier is bolted to the tilting plate through the 4 existing M3 light-shroud collar holes
-// (display-side collar + carrier + tilting plate, M3 x 20 screws, nuts in recesses on the back of the tilting plate).
+// (display-side collar + carrier + tilting plate, M3 x 25 screws, nuts in hex recesses on the back of the
+// tilting plate; access through the 11 mm windows in the fixed plate).
 // Fit the 8x M2.5x4 panel screws BEFORE attaching the tilting plate (their heads are recessed
 // in the carrier counterbores, 3.4 mm deep).
 //
 // Adjustment (spring preloaded, no backlash):
-//   3x M3 x 25 adjustment screws enter from BEHIND the fixed plate, pass through a compression
-//   clearance hole in the fixed plate, through a compression spring (OD 6-7 mm) located in the
-//   gap between the two plates, and thread into an M3 nut trapped in the back of the tilting
-//   plate. The screw head (use an M3 washer) bears on the back of the fixed plate. The spring
-//   pushes the plates apart, so the head stays seated and there is no backlash: the gap at each
-//   point is set by how far the screw is threaded into its nut.
-//   Right triangle of points (viewed from behind, +X):
-//     pivot       lower left
-//     tip screw   horizontal from the pivot  -> rotation about the vertical axis (left/right)
-//     tilt screw  vertical above the pivot   -> rotation about the horizontal axis (up/down)
+//   3x M3 x 25 adjustment screws enter from BEHIND the fixed plate, pass through a 5 mm hole in
+//   the fixed plate (room for the +/-3 deg screw angle), through a compression spring (OD 6-7 mm)
+//   in the gap between the two plates, through the tilting plate and into an M3 nut trapped in
+//   a hex trap that opens on the FRONT face of the tilting plate. Pulling the screw pulls the
+//   nut against the solid trap bottom (4.0 mm deep, 4 mm of plate behind it); the carrier back
+//   face closes the trap, so the nut cannot fall out. The screw head (use an M3 washer) bears
+//   on the back of the fixed plate. The spring pushes the plates apart, so the head stays
+//   seated and there is no backlash: the gap at each point is set by how far the screw is
+//   threaded into its nut. The screw tip ends inside a blind 4 mm relief hole in the back of
+//   the no-base carrier (3.4 mm deep), over the whole +/-3 deg range.
+//   Fit the nuts into the traps before bolting the tilting plate to the carrier.
+//   Right triangle of points (kin_*_rel in params.scad, offsets from the optical axis):
+//     pivot       [Y -22, axis - 8]
+//     tip screw   [Y +22, axis - 8]  horizontal from the pivot  -> rotation about the vertical axis
+//     tilt screw  [Y -22, axis + 36] vertical above the pivot   -> rotation about the horizontal axis
+//   Levers 44 mm: +/-3 deg = +/-2.3 mm of screw travel (gap 8.7 .. 13.3 mm).
 //   Turning all three equally moves the display along the optical axis by a small amount.
 //
 // Coordinate system as in params.scad: X optical axis (camera at -X), Y across the bench,
@@ -37,8 +44,9 @@
 //   base: flat on the FRONT face of the fixed plate, rail foot pointing straight up (+Z),
 //         45 degree gussets sloping upward. Spring seats on the front face are 1.2 mm
 //         recesses opening onto the bed (small bridges). Nut access windows are vertical holes.
-//   tilt: lying flat with its FRONT face (carrier side) on the bed, centred near X = 0, Y = 0,
-//         so the nut traps and spring seats on the back face open upward.
+//   tilt: lying flat with its FRONT face (carrier side) on the bed, centred near X = 0, Y = 0.
+//         The adjuster nut traps open onto the bed (hex ceiling bridged), the spring seats and
+//         the collar-bolt nut recesses on the back face open upward.
 //   both: side-by-side preview; the tilt plate stays in front of the upright base.
 // print_orientation = false: bench assembly coordinates for the base; the tilt plate stays flat
 //   but is not re-centred.
@@ -72,7 +80,7 @@ module slot_x(len, w, h) {
     translate([dx, 0, 0]) cylinder(h = h, d = w);
 }
 
-// hex nut trap, opening toward +X (back), axis along X
+// hex nut prism along +X starting at the current origin
 module nut_trap_x(depth) {
   rotate([0, 90, 0])
     cylinder(h = depth, d = m3_nut_trap_af / cos(30), $fn = 6);
@@ -94,10 +102,10 @@ module kin_base() {
               polygon([[0, 0], [kin_base_len - 8, 0], [0, 46]]);
     }
 
-    // M3 clearance holes for the 3 adjustment screws
+    // holes for the 3 adjustment screws (oversize for the screw angle over +/-3 deg)
     for (p = adjust_pts)
       translate([x_fixed_f - 1, p[0], p[1]]) rotate([0, 90, 0])
-        cylinder(h = kin_fixed_t + 2, d = m3_clear_d);
+        cylinder(h = kin_fixed_t + 2, d = kin_fixed_hole_d);
     // spring locating seats on the front face of the fixed plate (spring sits in the gap)
     for (p = adjust_pts)
       translate([x_fixed_f - 1, p[0], p[1]]) rotate([0, 90, 0])
@@ -123,25 +131,23 @@ module kin_tilt() {
       translate([x_tilt_f, -half_y, plate_bot]) cube([kin_tilt_t, 2*half_y, kin_plate_top - plate_bot]);
     }
 
-    // 4x M3 holes matching the carrier collar holes, nut recess on the back face
+    // 4x M3 holes matching the carrier collar holes, hex nut recess on the back face
+    // (the nut cannot turn, so the collar screws are tightened from the camera side)
     for (p = collar_pts) {
       translate([x_tilt_f - 1, p[0], p[1]]) rotate([0, 90, 0]) cylinder(h = kin_tilt_t + 2, d = m3_clear_d);
-      translate([x_tilt_b - 3.0, p[0], p[1]]) rotate([0, 90, 0]) cylinder(h = 3.0 + 0.01, d = 6.6);
+      translate([x_tilt_b - m3_nut_recess_depth, p[0], p[1]]) nut_trap_x(m3_nut_recess_depth + 0.01);
     }
 
-    // 3x M3 nut traps on the back face + clearance for the screw tip through the remaining web
+    // 3x adjuster nut traps opening on the FRONT face (pulled against the solid trap bottom)
+    // + M3 clearance through the rest of the plate
     for (p = adjust_pts) {
-      translate([x_tilt_b - m3_nut_trap_depth, p[0], p[1]]) nut_trap_x(m3_nut_trap_depth + 0.01);
+      translate([x_tilt_f - 0.01, p[0], p[1]]) nut_trap_x(kin_nut_trap_depth + 0.01);
       translate([x_tilt_f - 1, p[0], p[1]]) rotate([0, 90, 0]) cylinder(h = kin_tilt_t + 2, d = m3_clear_d);
     }
-    // spring locating seats on the back face around the nut traps
+    // plain spring locating recess on the back face
     for (p = adjust_pts)
       translate([x_tilt_b - kin_spring_seat_depth, p[0], p[1]]) rotate([0, 90, 0])
-        difference() {
-          cylinder(h = kin_spring_seat_depth + 0.01, d = kin_spring_seat_d + 2.4);
-          translate([0, 0, -0.5]) cylinder(h = kin_spring_seat_depth + 1.1, d = kin_spring_seat_d);
-        }
-    // NOTE: the spring seat above is an annular groove; the nut trap is inside it.
+        cylinder(h = kin_spring_seat_depth + 0.01, d = kin_spring_seat_d);
 
     // cable notches matching the carrier bottom notches
     for (c = [usb_bottom_x, hdmi_x, audio_x]) {
@@ -186,7 +192,8 @@ else {
   translate([-kin_tilt_t - 30, 0, 0]) tilt_flat();
 }
 
-echo(str("Optical axis height above rail top = ", axis_z, " mm"));
+echo(str("Optical axis height above rail top = ", axis_z, " mm; plates Z ", kin_plate_bot, " .. ", kin_plate_top));
+echo(str("Adjuster tip X at nominal gap = ", x_fixed_b + kin_washer_t - kin_adjust_screw_len, " (carrier ", 0, " .. ", carrier_plate_t, ", relief from X = ", carrier_plate_t - kin_relief_depth, ")"));
 echo(str("Nominal gap tilting/fixed plate = ", kin_gap, " mm"));
 echo(str("Tip lever = ", kin_tip_screw[0] - kin_pivot[0], " mm, tilt lever = ", kin_tilt_screw[1] - kin_pivot[1], " mm"));
 echo(str("Travel at tip screw for +/-", kin_adjust_range_deg, " deg = +/-", (kin_tip_screw[0] - kin_pivot[0]) * tan(kin_adjust_range_deg), " mm"));

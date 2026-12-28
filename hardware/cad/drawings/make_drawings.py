@@ -110,7 +110,9 @@ def bench_layout():
     film_x = 0.0
     lens_x = V
     screen_x = V + U
-    lens_front = 95.0          # lens length 95 mm from the body front (film plane ~ body back is schematic)
+    flange = 42.0              # Canon FD flange focal distance: mount flange 42.0 mm in front of the film plane
+    lens_front = flange + 95.0  # FD 100/4 Macro, 95 mm long from the mount flange
+    body_x0 = -8.0             # schematic body back (film plane a few mm in front of the back cover)
     sled_x0, sled_x1 = -62, 48
 
     # ---------------- side view ----------------
@@ -127,32 +129,34 @@ def bench_layout():
     ax.text((sled_x0 + sled_x1) / 2 + 6, SLED_T / 2, "camera sled, 8 thick", ha="center", va="center", fontsize=8)
 
     md_top = SLED_T + 30
-    ax.add_patch(Rectangle((-48, SLED_T), 96, 30, fc="#4d4d4d", ec="black", lw=LW))
-    ax.text(0, SLED_T + 15, "AE Motor Drive FN + Battery Pack FN", ha="center", va="center", fontsize=8, color="white")
+    ax.add_patch(Rectangle((-48, SLED_T), 90, 30, fc="#4d4d4d", ec="black", lw=LW))
+    ax.text(-3, SLED_T + 15, "AE Motor Drive FN + Battery Pack FN", ha="center", va="center", fontsize=8, color="white")
 
     body_top = md_top + 78
-    ax.add_patch(Rectangle((-48, md_top), 48, 78, fc="#2b2b2b", ec="black", lw=LW))
-    ax.add_patch(Polygon([(-40, body_top), (-34, body_top + 19), (-14, body_top + 19), (-8, body_top)],
+    ax.add_patch(Rectangle((body_x0, md_top), flange - body_x0, 78, fc="#2b2b2b", ec="black", lw=LW))
+    ax.add_patch(Polygon([(1, body_top), (7, body_top + 19), (27, body_top + 19), (33, body_top)],
                          closed=True, fc="#2b2b2b", ec="black", lw=LW))
-    ax.text(-24, md_top + 40, "Canon\nNew F-1", ha="center", va="center", fontsize=9, color="white")
+    ax.text(25, md_top + 40, "Canon\nNew F-1", ha="center", va="center", fontsize=9, color="white")
     ax.plot([film_x, film_x], [md_top, body_top], color="#00a0a0", lw=1.4, ls=(0, (4, 2)))
     ax.text(film_x - 2, body_top - 4, "film plane", fontsize=8, color="#008080", ha="right")
 
-    ax.add_patch(Rectangle((0, AXIS_Z - 35.15), lens_front, 70.3, fc="#3a3a3a", ec="black", lw=LW))
-    ax.text(lens_front / 2 + 2, AXIS_Z, "FD 100 mm f/4 Macro\n(70.3 dia x 95 long)", ha="center", va="center", fontsize=8, color="white")
+    ax.add_patch(Rectangle((flange, AXIS_Z - 35.15), lens_front - flange, 70.3, fc="#3a3a3a", ec="black", lw=LW))
+    ax.text((flange + lens_front) / 2, AXIS_Z - 12, "FD 100 mm f/4 Macro\n(70.3 dia x 95 long)", ha="center", va="center", fontsize=8, color="white")
+    dim_h(ax, film_x, flange, body_top + 26, "film plane to FD flange 42.0", fs=7.5, ext_from=body_top)
     ax.plot([lens_x, lens_x], [AXIS_Z - 42, AXIS_Z + 42], color=HID, lw=0.8, ls=(0, (6, 3)))
     ax.text(lens_x + 2, AXIS_Z + 44, "thin-lens plane", fontsize=7.5, color=HID)
 
-    collar_back = screen_x - 6 - 28
+    collar_back = screen_x - 2.9 - 22 - 6     # collar front: tray 11.6 (glass 2.9 behind its front), baffle 22, lip 6
     ax.add_patch(Polygon([(lens_front + 3, AXIS_Z - 30), (collar_back, AXIS_Z - 40),
                           (collar_back, AXIS_Z + 40), (lens_front + 3, AXIS_Z + 30)],
                          closed=True, fc="#eeeeee", ec="black", lw=LW, hatch="////"))
     ax.text((lens_front + collar_back) / 2, AXIS_Z + 20, "matte-black light shroud", ha="center", va="center", fontsize=9,
             bbox=dict(fc="white", ec="none", pad=1))
 
-    ax.add_patch(Rectangle((screen_x - 34, AXIS_Z - 50), 28, 100, fc="none", ec="black", lw=0.6, ls=(0, (2, 2))))
-    ax.add_patch(Rectangle((screen_x - 6, AXIS_Z - 50), 4, 100, fc="#555555", ec="black", lw=LW))
-    ax.text(screen_x - 20, AXIS_Z - 46, "collar", ha="center", fontsize=7)
+    ax.add_patch(Rectangle((screen_x - 2.9, AXIS_Z - 50), 11.6, 100, fc="#555555", ec="black", lw=LW))
+    ax.add_patch(Rectangle((screen_x - 24.9, AXIS_Z - 37.95), 22, 75.9, fc="#777777", ec="black", lw=0.6))
+    ax.add_patch(Rectangle((screen_x - 30.9, AXIS_Z - 39.45), 6, 78.9, fc="#777777", ec="black", lw=0.6))
+    ax.text(screen_x - 16, AXIS_Z - 46, "collar", ha="center", fontsize=7)
 
     ax.add_patch(Rectangle((screen_x, AXIS_Z - PANEL_H / 2), 8.7, PANEL_H, fc="#caa52a", ec="black", lw=LW))
     ax.add_patch(Rectangle((screen_x + 8.7, PLATE_BOT), PLATE_T, PLATE_TOP - PLATE_BOT, fc="#f2c14e", ec="black", lw=LW))
@@ -204,17 +208,19 @@ def bench_layout():
     ax.add_patch(Rectangle((sled_x0, -sw / 2), 5, sw, fc="#d9a520", ec="black", lw=0.6))
     ax.text(sled_x0 + 2.5, -sw / 2 - 3, "rear lip", ha="center", va="top", fontsize=7)
 
-    ax.add_patch(Rectangle((-48, -157 / 2), 48, 157, fc="#2b2b2b", ec="black", lw=LW))
-    ax.text(-24, 0, "New F-1 +\nAE Motor\nDrive FN", ha="center", va="center", fontsize=8, color="white")
+    ax.add_patch(Rectangle((body_x0, -157 / 2), flange - body_x0, 157, fc="#2b2b2b", ec="black", lw=LW))
+    ax.text(17, 0, "New F-1 +\nAE Motor\nDrive FN", ha="center", va="center", fontsize=8, color="white")
     ax.plot([0, 0], [-82, 82], color="#00a0a0", lw=1.2, ls=(0, (4, 2)))
-    ax.add_patch(Rectangle((0, -35.15), lens_front, 70.3, fc="#3a3a3a", ec="black", lw=LW))
-    ax.text(lens_front / 2, 0, "FD 100/4 Macro", ha="center", va="center", fontsize=8, color="white")
+    ax.add_patch(Rectangle((flange, -35.15), lens_front - flange, 70.3, fc="#3a3a3a", ec="black", lw=LW))
+    ax.text((flange + lens_front) / 2, 0, "FD 100/4 Macro", ha="center", va="center", fontsize=8, color="white")
 
     ax.plot([lens_front + 3, collar_back], [30, 40], color="black", lw=LW)
     ax.plot([lens_front + 3, collar_back], [-30, -40], color="black", lw=LW)
     ax.text((lens_front + collar_back) / 2, 0, "light shroud", ha="center", va="center", fontsize=9)
 
-    ax.add_patch(Rectangle((screen_x - 6, -PLATE_W / 2), 4, PLATE_W, fc="#555555", ec="black", lw=LW))
+    ax.add_patch(Rectangle((screen_x - 2.9, -PLATE_W / 2), 11.6, PLATE_W, fc="#555555", ec="black", lw=LW))
+    ax.add_patch(Rectangle((screen_x - 24.9, -55.5), 22, 111, fc="#777777", ec="black", lw=0.6))
+    ax.add_patch(Rectangle((screen_x - 30.9, -57), 6, 114, fc="#777777", ec="black", lw=0.6))
     ax.add_patch(Rectangle((screen_x, -PANEL_W / 2), 8.7, PANEL_W, fc="#caa52a", ec="black", lw=LW))
     ax.add_patch(Rectangle((screen_x + 8.7, -PLATE_W / 2), PLATE_T, PLATE_W, fc="#f2c14e", ec="black", lw=LW))
     ax.add_patch(Rectangle((screen_x + 8.7 + PLATE_T, -BASE_W / 2), BASE_LEN, BASE_W, fc="#f2c14e", ec="black", lw=LW, alpha=0.8))
@@ -234,7 +240,9 @@ def bench_layout():
         "    the 700 mm rail leaves margin for the sled, the carrier base and focusing travel.\n"
         "3. Optical axis height above the rail top = camera_optical_axis_z + sled_thickness. camera_optical_axis_z (bottom of the AE Motor Drive FN to the lens centre)\n"
         "    is not published by Canon: measure it on your unit and set it in params.scad. Drawn with the placeholder camera_optical_axis_z = 70 mm; drive and body heights are schematic.\n"
-        "4. The carrier aligns the centre of the 3:2 crop (= module centre) with the optical axis. Camera and lens outlines are schematic, based on Canon overall dimensions."
+        "4. The carrier aligns the centre of the 3:2 crop (= module centre) with the optical axis. Camera and lens outlines are schematic, based on Canon overall dimensions;\n"
+        "    the film plane is 42.0 mm behind the FD mount flange (Canon FD flange focal distance). If a focusing rail or quick-release clamp sits under the camera, include its height in camera_optical_axis_z.\n"
+        "5. The display-side collar is a tray around the panel: glass front 8.7 mm in front of the carrier plate, collar front wall 2.9 mm in front of the glass, collar front lip 39.6 mm in front of the plate."
     ) % (M, 1 / M, U, V, D)
     fig.text(0.04, 0.145, notes, fontsize=9, va="top", ha="left")
     save(fig, "optical_bench_layout")
@@ -373,7 +381,8 @@ def carrier_drawing():
     ax.annotate("thread engagement 4.0 - 1.6 = 2.4\n(well below the 4 mm limit)", xy=(-0.4, hz - 8.5),
                 xytext=(12, 14), fontsize=8, color=DIM, arrowprops=dict(arrowstyle="->", color=DIM, lw=0.6))
 
-    ax.annotate("", xy=(-12, 42), xytext=(-4, 42), arrowprops=dict(arrowstyle="<-", color="#333333", lw=0.8))
+    # the camera is at -X (left in this section): arrow head on the left
+    ax.annotate("", xy=(-12, 42), xytext=(-4, 42), arrowprops=dict(arrowstyle="->", color="#333333", lw=0.8))
     ax.text(-12.5, 42, "to camera", ha="right", va="center", fontsize=8)
     ax.set_xlim(-24, 40)
     ax.set_ylim(z0 - 18, z1 + 9)

@@ -86,7 +86,10 @@ gusset_t             = 4.0;
 // (the face that rests on the camera sled). Canon publishes only overall sizes
 // (New F-1 body 147 x 97 x 48 mm; with AE Motor Drive FN + Battery Pack FN
 // 157(W) x 127(H) x 82(D) mm), not this height.  // VERIFY ON UNIT
-camera_optical_axis_z = 70.0;  // PLACEHOLDER - measure from AE Motor Drive FN base to lens centre on your unit
+// Measure from the face that rests on the sled TOP to the lens centre, with everything that
+// sits between sled and camera installed: if you use a macro focusing rail and/or a
+// quick-release clamp (assembly_guide.md section 3), their full height belongs in this value.
+camera_optical_axis_z = 70.0;  // PLACEHOLDER - measure on your unit (camera + optional focusing rail / clamp)
 sled_thickness        = 8.0;   // [DESIGN] camera sled plate thickness
 optical_axis_above_rail = camera_optical_axis_z + sled_thickness;
 
@@ -100,6 +103,8 @@ tripod_head_cb_depth = 3.5;
 sled_lip_h           = 6.0;    // anti-rotation rear reference lip height above sled top
 sled_lip_t           = 5.0;
 sled_lock_tab_len    = 18.0;
+sled_m5_cb_w         = 10.5;   // counterbore slot width for M5 button heads (ISO 7380, head d 9.5)
+sled_m5_cb_depth     = 3.2;    // head height 2.75 -> head 0.45 below the sled top
 
 // ---------------------------------------------------------------- camera / lens (layout drawing)
 camera_body_w        = 147.0;  // [CANON] New F-1 body with Eye-Level Finder FN: 147 x 97 x 48 mm
@@ -121,23 +126,38 @@ object_distance      = focal_length * (1 + 1/magnification); // lens -> display,
 image_distance       = focal_length * (1 + magnification);   // lens -> film, thin lens ~135.0
 film_to_screen       = object_distance + image_distance;     // ~521.1
 
-// ---------------------------------------------------------------- display-side light-shroud collar
-collar_open_w        = crop_w + 2.0;  // 105.0 opening, 1.0 mm outside the 3:2 crop on each side
-collar_open_h        = crop_h + 1.2;  // 69.9 opening, 0.6 mm outside active height (top/bottom bezel is 3.03)
-collar_wall          = 3.0;
-collar_depth         = 22.0;   // baffle depth toward the lens
-collar_flange_w      = panel_w + 2*carrier_margin_x; // matches carrier plate width
-collar_flange_h      = 100.0;
-collar_flange_t      = 4.0;
-collar_tube_lip_h    = 6.0;    // front lip height (axial) that locates the shroud sleeve
-collar_lip_raise     = 1.5;    // [DESIGN] radial step of the front lip beyond the baffle outer wall (retention step)
-collar_bolt_dx       = panel_w/2 + 6.0;  // M3 bolts outside the panel outline
-collar_bolt_dz       = 44.0;
-
 // front lip on the carrier that locates the light-shroud collar / panel outline
 lip_gap              = 0.6;    // clearance between panel outline and lip
 lip_w                = 3.0;    // lip width
 lip_h                = 2.0;    // lip height toward the camera
+lip_outer_round      = 1.0;    // outer edge rounding of the lip (offset r = 1 grows the outline by 1 mm)
+lip_outer_w          = panel_w + 2*(lip_gap + lip_w + lip_outer_round); // 149.6 real outer size of the lip
+lip_outer_h          = panel_h + 2*(lip_gap + lip_w + lip_outer_round); // 83.96
+
+// ---------------------------------------------------------------- display-side light-shroud collar
+// The collar is a tray: its rear pocket houses the whole panel (the glass stands
+// panel_front_to_standoff = 8.7 mm in front of the carrier plate) plus collar_air_gap,
+// so the front wall and the baffle start IN FRONT of the glass and never press on it.
+collar_open_w        = crop_w + 2.0;  // 105.0 opening, 1.0 mm outside the 3:2 crop on each side
+collar_open_h        = crop_h + 1.2;  // 69.9 opening, 0.6 mm outside active height (top/bottom bezel is 3.03)
+collar_wall          = 3.0;
+collar_depth         = 22.0;   // baffle depth toward the lens, measured from the collar front wall
+collar_flange_w      = panel_w + 2*carrier_margin_x; // matches carrier plate width
+collar_flange_h      = 100.0;
+collar_air_gap       = 0.5;    // [DESIGN] air gap between the panel glass and the collar front wall
+collar_front_t       = 2.4;    // [DESIGN] front wall thickness in front of the glass (covers the bezel)
+collar_panel_clear   = 0.6;    // [DESIGN] clearance around the panel outline inside the pocket
+collar_lip_clear     = 0.4;    // [DESIGN] clearance around the carrier front lip (per side)
+collar_pocket_depth  = panel_front_to_standoff + collar_air_gap;   // 9.2 panel pocket depth
+collar_flange_t      = collar_pocket_depth + collar_front_t;       // 11.6 tray thickness
+collar_cb_depth      = 1.6;    // M3 head counterbore depth on the camera side
+collar_cable_notch_depth = panel_front_to_pcb_back + 0.5;  // 5.2: cable notches stay behind the glass
+collar_tube_lip_h    = 6.0;    // front lip height (axial) that locates the shroud sleeve
+collar_lip_raise     = 1.5;    // [DESIGN] radial step of the front lip beyond the baffle outer wall (retention step)
+collar_bolt_dx       = panel_w/2 + 6.0;  // M3 bolts outside the panel outline
+collar_bolt_dz       = 44.0;
+collar_front_x       = -(collar_flange_t + collar_depth + collar_tube_lip_h); // -39.6: collar front in bench X
+
 
 // ---------------------------------------------------------------- Raspberry Pi 4B / 5 (electronics bracket)
 // [RPI-4]  Raspberry Pi 4 Model B mechanical drawing RP-008343-DS
@@ -182,21 +202,35 @@ kin_base_t           = 6.0;   // [DESIGN] base foot thickness on the rails
 kin_base_len         = 56.0;  // [DESIGN] base foot length along the rails (X), behind the fixed plate
 kin_base_extra_y     = 16.0;  // [DESIGN] base foot extends beyond the rail outer faces
 kin_fixed_t          = 5.0;   // [DESIGN] fixed vertical plate thickness
-kin_tilt_t           = 6.0;   // [DESIGN] tilting plate thickness
-kin_gap              = 12.0;  // [DESIGN] nominal gap between tilting plate back and fixed plate front
+kin_tilt_t           = 8.0;   // [DESIGN] tilting plate thickness (nut traps open on its FRONT face)
+kin_gap              = 11.0;  // [DESIGN] nominal gap between tilting plate back and fixed plate front
 kin_plate_half_y     = 86.0;  // [DESIGN] half width of tilting / fixed plates (carrier half width 82.2)
-kin_plate_bot        = 24.0;  // [DESIGN] tilting plate bottom above rail top
-kin_plate_top        = 132.0; // [DESIGN] tilting plate top above rail top
+// Plate heights follow the optical axis (= carrier plate extents), so changing
+// camera_optical_axis_z moves the whole stage with the carrier.
+kin_plate_bot        = optical_axis_above_rail - panel_h/2 - carrier_bottom_drop;  // = carrier plate bottom
+kin_plate_top        = optical_axis_above_rail + panel_h/2 + carrier_top_margin;   // = carrier plate top
 kin_fixed_bot        = 0.0;   // fixed plate starts on the rail top / foot
-// 3 adjustment points, right triangle, (Y, Z) in bench coordinates, viewed from behind (+X):
-kin_pivot            = [-40.0, 50.0];  // [DESIGN] pivot corner (lower left from behind)
-kin_tip_screw        = [ 40.0, 50.0];  // [DESIGN] horizontal from pivot: rotation about the vertical axis
-kin_tilt_screw       = [-40.0, 110.0]; // [DESIGN] vertical above pivot: rotation about the horizontal axis
+// 3 adjustment points, right triangle, [Y, Z offset from the optical axis] in bench
+// coordinates. Chosen inside the panel outline, clear of the M2.5 counterbores, the
+// HDMI/audio relief pockets and the cable notches of the carrier.
+kin_pivot_rel        = [-22.0, -8.0];  // [DESIGN] pivot corner
+kin_tip_rel          = [ 22.0, -8.0];  // [DESIGN] horizontal from pivot: rotation about the vertical axis
+kin_tilt_rel         = [-22.0, 36.0];  // [DESIGN] vertical above pivot: rotation about the horizontal axis
+kin_pivot            = [kin_pivot_rel[0], optical_axis_above_rail + kin_pivot_rel[1]];
+kin_tip_screw        = [kin_tip_rel[0],   optical_axis_above_rail + kin_tip_rel[1]];
+kin_tilt_screw       = [kin_tilt_rel[0],  optical_axis_above_rail + kin_tilt_rel[1]];
 kin_adjust_range_deg = 3.0;   // [DESIGN] required +/- tip/tilt range
 kin_spring_od        = 7.0;   // [DESIGN] compression spring outer diameter 6-7 mm (OFT-017). VERIFY ON UNIT
 kin_spring_free_len  = 18.0;  // [DESIGN] spring free length 15-20 mm. VERIFY ON UNIT
-kin_spring_seat_d    = 7.8;   // locating recess for the spring
+kin_spring_seat_d    = 7.8;   // plain locating recess for the spring (spring OD + 0.8)
 kin_spring_seat_depth = 1.2;
+kin_fixed_hole_d     = 5.0;   // adjuster hole in the fixed plate: room for the +/-3 deg screw angle
+kin_nut_trap_depth   = 4.0;   // adjuster nut trap depth from the tilting plate FRONT face
+kin_adjust_screw_len = 25;    // M3 x 25 adjusters
+kin_washer_t         = 0.5;   // M3 washer under the adjuster head
+kin_relief_d         = 4.0;   // blind relief hole in the carrier back for the adjuster tip
+kin_relief_depth     = 3.4;   // (carrier 5.0 mm: 1.6 mm web remains)
+assert(kin_plate_bot >= 1, "camera_optical_axis_z too small: tilting plate would hit the rails");
 m3_clear_d           = 3.4;   // M3 clearance hole
 m3_nut_af            = 5.5;   // M3 hex nut across flats
 m3_nut_trap_af       = 5.8;   // nut trap across flats
@@ -243,3 +277,12 @@ clamp_lug_t            = 7.0;   // [DESIGN] lug thickness along the clamp screw 
 clamp_lug_w            = 12.0;  // [DESIGN] lug width along the optical axis
 clamp_lug_h            = 12.0;  // [DESIGN] lug height (radial)
 clamp_screw_offset     = 5.5;   // [DESIGN] screw axis distance outside the clamp outer surface
+
+// ---------------------------------------------------------------- fastener stack-ups (checked by check_assembly.py)
+m3_nut_recess_depth  = 3.0;    // hex recess for the collar-bolt nuts on the back of the tilting plate
+// grip of the collar bolts: under-head face to nut bearing face
+collar_bolt_grip_base = collar_flange_t - collar_cb_depth + carrier_plate_t;                        // 15.0
+collar_bolt_grip_kin  = collar_flange_t - collar_cb_depth + carrier_plate_t + (kin_tilt_t - m3_nut_recess_depth); // 20.0
+collar_bolt_len_base  = 20;    // M3 x 20: carrier with base (nut on the carrier back)
+collar_bolt_len_kin   = 25;    // M3 x 25: collar + carrier (no base) + tilting plate
+clamp_screw_len       = 16;    // M3 x 16 across the two barrel-clamp lugs

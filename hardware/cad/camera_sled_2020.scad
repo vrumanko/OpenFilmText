@@ -5,7 +5,9 @@
 // - 1/4"-20 slot along the optical axis (X) for the tripod screw into the AE Motor Drive FN tripod socket
 // - anti-rotation rear reference lip: push the back edge of the motor drive against it so the
 //   film plane stays perpendicular to the rails
-// - M5 locking slots over the top slot of each 2020 rail, near both ends
+// - M5 locking slots over the top slot of each 2020 rail, near both ends, with counterbore
+//   slots on the top so M5 button-head screws (ISO 7380, head 9.5 x 2.75) sit below the
+//   sled top and never touch the motor-drive base
 // - underside guide ribs drop into the top slots of the rails so the sled slides without yaw
 //
 // Local coordinates: X along the rails, Y centred across the bench, Z = 0 at the rail top.
@@ -66,6 +68,10 @@ module sled() {
     for (s = [-1, 1], x = [sled_lip_t + 12, sled_len - 12])
       translate([x, s * rail_center_spacing/2, -guide_h - 1])
         slot_y(12, m5_slot_w, sled_thickness + guide_h + 2);
+    // counterbore slots for the M5 button heads on the top face
+    for (s = [-1, 1], x = [sled_lip_t + 12, sled_len - 12])
+      translate([x, s * rail_center_spacing/2, sled_thickness - sled_m5_cb_depth])
+        slot_y(12 - m5_slot_w + sled_m5_cb_w, sled_m5_cb_w, sled_m5_cb_depth + 1);
   }
 }
 

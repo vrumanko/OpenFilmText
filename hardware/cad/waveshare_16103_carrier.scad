@@ -48,17 +48,17 @@ module rounded_plate(w, h, t, r) {
 module front_lip() {
   translate([-lip_h, 0, axis_z]) rotate([0, 90, 0]) linear_extrude(lip_h)
     difference() {
-      offset(r = 1) square([panel_h + 2*(lip_gap + lip_w), panel_w + 2*(lip_gap + lip_w)], center = true);
+      offset(r = lip_outer_round) square([panel_h + 2*(lip_gap + lip_w), panel_w + 2*(lip_gap + lip_w)], center = true);
       offset(r = 0.8) square([panel_h + 2*lip_gap, panel_w + 2*lip_gap], center = true);
     }
 }
 
-module carrier() {
+module carrier(include_base = carrier_include_base) {
   difference() {
     union() {
       // vertical plate (front face at X = 0, back face at X = carrier_plate_t)
       translate([0, 0, plate_bot]) rounded_plate(plate_w, plate_top - plate_bot, carrier_plate_t, 4);
-      if (carrier_include_base) {
+      if (include_base) {
         // base bracket on the rails, behind the plate
         translate([carrier_plate_t - 0.01, -base_w/2, 0])
           cube([carrier_base_len, base_w, carrier_base_t]);
@@ -105,16 +105,25 @@ module carrier() {
       translate([-lip_h - 1, sy * collar_bolt_dx, axis_z + sz * collar_bolt_dz]) rotate([0, 90, 0])
         cylinder(h = carrier_plate_t + lip_h + 2, d = 3.4);
 
+    // ---- no-base variant: blind relief holes for the kinematic adjuster screw tips ----
+    // The M3 x 25 adjusters end up to 2.8 mm inside the carrier back over the +/-3 deg range
+    // (kinematic_tip_tilt_stage.scad); 3.4 mm deep, 1.6 mm web remains toward the panel.
+    if (!include_base)
+      for (p = [kin_pivot, kin_tip_screw, kin_tilt_screw])
+        translate([carrier_plate_t - kin_relief_depth, p[0], p[1]]) rotate([0, 90, 0])
+          cylinder(h = kin_relief_depth + 1, d = kin_relief_d);
+
     // ---- M5 slots in the base bracket, over the top slot of each rail ----
-    for (s = [-1, 1])
+    if (include_base) for (s = [-1, 1])
       translate([carrier_plate_t + carrier_base_len/2, s * rail_center_spacing/2, -1])
         hull() for (dx = [-m5_slot_len/2 + m5_slot_w/2, m5_slot_len/2 - m5_slot_w/2])
           translate([dx, 0, 0]) cylinder(h = carrier_base_t + 2, d = m5_slot_w);
 
     // ---- M2.5 x 4 screw-length gauge: blind hole 4.0 mm deep in the base ----
     // Drop the screw in: if it stands proud of the surface, it is longer than 4 mm - do not use it.
-    translate([carrier_plate_t + carrier_base_len - 8, base_w/2 - 8, carrier_base_t - m25_screw_max])
-      cylinder(h = m25_screw_max + 1, d = 3.0);
+    if (include_base)
+      translate([carrier_plate_t + carrier_base_len - 8, base_w/2 - 8, carrier_base_t - m25_screw_max])
+        cylinder(h = m25_screw_max + 1, d = 3.0);
   }
 }
 
