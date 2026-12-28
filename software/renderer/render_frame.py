@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import math
+import os
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -180,6 +181,102 @@ def _glyph_key(font, ch: str):
     return mask.size, bytes(mask)
 
 
+_CMAP_CACHE: dict = {}
+
+
+def _parse_cmap(data: bytes, font_index: int = 0) -> frozenset | None:
+    """Code points mapped to a real glyph in a TrueType/OpenType font.
+
+    Reads the 'cmap' table (format 4 and format 12 Unicode subtables) with
+    plain struct, so a code point the font does not map is caught even when
+    FreeType draws it as an empty (zero-width) glyph rather than the
+    missing-glyph box. Returns None if the data is not a parsable sfnt font.
+    """
+    import struct
+
+    def u16(off):
+        return struct.unpack_from(">H", data, off)[0]
+
+    def u32(off):
+        return struct.unpack_from(">I", data, off)[0]
+
+    try:
+        base = 0
+        if data[:4] == b"ttcf":
+            count = u32(8)
+            if font_index >= count:
+                return None
+            base = u32(12 + 4 * font_index)
+        if data[base:base + 4] not in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
+            return None
+        cmap_off = None
+        for i in range(u16(base + 4)):
+            rec = base + 12 + 16 * i
+            if data[rec:rec + 4] == b"cmap":
+                cmap_off = u32(rec + 8)
+                break
+        if cmap_off is None:
+            return None
+        codepoints: set[int] = set()
+        found = False
+        for i in range(u16(cmap_off + 2)):
+            rec = cmap_off + 4 + 8 * i
+            platform, encoding, sub = u16(rec), u16(rec + 2), cmap_off + u32(rec + 4)
+            if not (platform == 0 or (platform == 3 and encoding in (1, 10))):
+                continue
+            fmt = u16(sub)
+            if fmt == 4:
+                found = True
+                seg_x2 = u16(sub + 6)
+                ends = sub + 14
+                starts = ends + seg_x2 + 2
+                deltas = starts + seg_x2
+                ranges = deltas + seg_x2
+                for s in range(seg_x2 // 2):
+                    end, start = u16(ends + 2 * s), u16(starts + 2 * s)
+                    delta, ro = u16(deltas + 2 * s), u16(ranges + 2 * s)
+                    for cp in range(start, end + 1):
+                        if cp == 0xFFFF:
+                            continue
+                        if ro == 0:
+                            glyph = (cp + delta) & 0xFFFF
+                        else:
+                            glyph = u16(ranges + 2 * s + ro + 2 * (cp - start))
+                            if glyph:
+                                glyph = (glyph + delta) & 0xFFFF
+                        if glyph:
+                            codepoints.add(cp)
+            elif fmt == 12:
+                found = True
+                for g in range(u32(sub + 12)):
+                    grp = sub + 16 + 12 * g
+                    start, end, glyph = u32(grp), u32(grp + 4), u32(grp + 8)
+                    if end < start or end > 0x10FFFF:
+                        continue
+                    first = start + 1 if glyph == 0 else start
+                    codepoints.update(range(first, end + 1))
+        return frozenset(codepoints) if found else None
+    except (struct.error, IndexError, ValueError):
+        return None
+
+
+def font_codepoints(font) -> frozenset | None:
+    """Character map of a loaded FreeType font, or None if it cannot be read
+    (Pillow's built-in bitmap font, unknown formats)."""
+    path = getattr(font, "path", None)
+    if not path or not isinstance(path, (str, os.PathLike)):
+        return None
+    key = (str(path), int(getattr(font, "index", 0) or 0))
+    if key not in _CMAP_CACHE:
+        try:
+            data = Path(path).read_bytes()
+        except OSError:
+            _CMAP_CACHE[key] = None
+        else:
+            _CMAP_CACHE[key] = _parse_cmap(data, key[1])
+    return _CMAP_CACHE[key]
+
+
 def find_unsupported_chars(text: str, font) -> list[str]:
     """Return the characters of the text that cannot be rendered faithfully.
 
@@ -188,7 +285,8 @@ def find_unsupported_chars(text: str, font) -> list[str]:
     for, which would all render as the same "missing glyph" box. Archiving
     such text would silently and permanently lose information.
     """
-    notdef = _glyph_key(font, _NOTDEF_PROBE)
+    cmap = font_codepoints(font)
+    notdef = _glyph_key(font, _NOTDEF_PROBE) if cmap is None else None
     bad: set[str] = set()
     for ch in set(text):
         if ch in _LAYOUT_CONTROLS:
@@ -199,7 +297,10 @@ def find_unsupported_chars(text: str, font) -> list[str]:
             continue
         if ch == " " or cat == "Zs":
             continue
-        if notdef is not None and _glyph_key(font, ch) == notdef:
+        if cmap is not None:
+            if ord(ch) not in cmap:
+                bad.add(ch)
+        elif notdef is not None and _glyph_key(font, ch) == notdef:
             bad.add(ch)
     return sorted(bad)
 

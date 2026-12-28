@@ -19,6 +19,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -190,6 +191,16 @@ def cover_table_layout(n_rows: int) -> tuple[int, int, int, int]:
     return size, row_h, cols, capacity - 1  # last cell says "+N more"
 
 
+def cover_table_columns(font, cols: int, width: int) -> tuple[int, int, int]:
+    """Column geometry of the roll index: (column width, file-name width,
+    x offset of the Frames column). The Frames column is as wide as the wider
+    of "Frames" and "00-00" in the row font, so nothing runs into the next column."""
+    col_w = width // cols
+    frames_w = max(rf.text_width(font, "00-00"), rf.text_width(font, "Frames")) + 8
+    name_w = int(col_w - frames_w - 24)
+    return col_w, name_w, name_w + 12
+
+
 def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], archive_hash: str,
                  color: str, font_path: str | None, when_utc: str, when_local: str):
     """Render the roll index. Returns (image, list of text lines drawn)."""
@@ -227,27 +238,33 @@ def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], arch
 
     size, row_h, cols, shown = cover_table_layout(len(rows))
     font, _ = rf.load_font(font_path, size)
-    col_w = (right - left) // cols
-    frames_w = rf.text_width(font, "00-00") + 8
-    name_w = col_w - frames_w - 24
+    col_w, name_w, frames_dx = cover_table_columns(font, cols, right - left)
     per_col = -(-max(1, shown + (1 if shown < len(rows) else 0)) // cols)
+    # The header uses the row font, so "Frames" fits its column at every size.
     for c in range(cols):
         x = left + c * col_w
-        draw.text((x, y), "File", font=body, fill=fg)
-        draw.text((x + name_w + 12, y), "Frames", font=small, fill=fg)
-    text_lines.append("File Frames")
+        draw.text((x, y), "File", font=font, fill=fg)
+        draw.text((x + frames_dx, y), "Frames", font=font, fill=fg)
+    text_lines.append(" ".join(["File Frames"] * cols))
     y += 40
     cells = [(rf.fit_label(font, r["file"], name_w), r["frames"]) for r in rows[:shown]]
     if shown < len(rows):
         cells.append((f"+{len(rows) - shown} more: see archive_index.json", ""))
+    grid: dict[tuple[int, int], str] = {}
     for i, (name, frames) in enumerate(cells):
         c, r = divmod(i, per_col)
         x = left + c * col_w
         yy = y + r * row_h
         draw.text((x, yy), name, font=font, fill=fg)
         if frames:
-            draw.text((x + name_w + 12, yy), frames, font=font, fill=fg)
-        text_lines.append(f"{name} {frames}".rstrip())
+            draw.text((x + frames_dx, yy), frames, font=font, fill=fg)
+        grid[(r, c)] = f"{name} {frames}".rstrip()
+    # Text file in visual reading order (row by row across the columns), the
+    # way OCR reads the rendered page.
+    for r in range(per_col):
+        row = [grid[(r, c)] for c in range(cols) if (r, c) in grid]
+        if row:
+            text_lines.append(" ".join(row))
 
     y = 1080 - COVER_BOTTOM_MARGIN - COVER_BOTTOM_BLOCK
     y += 16
@@ -303,15 +320,21 @@ def roll_rows(roll_content: list[dict]) -> list[dict]:
     return out
 
 
-def roll_state(roll_dir: Path, mode: str) -> tuple[str, int]:
-    """Return (status, completed count): 'none', 'partial', 'complete' or 'foreign'."""
+def roll_state(roll_dir: Path, mode: str, backend: str = "dry-run") -> tuple[str, int]:
+    """Return (status, completed count): 'none', 'partial', 'complete' or 'foreign'.
+
+    On a hardware backend, progress recorded by a dry run counts as 'none':
+    nothing of it is on film.
+    """
     state = roll_dir / STATE_NAME
-    if not state.is_file():
+    if not state.is_file() or state.stat().st_size == 0:
         return "none", 0
     try:
         data = seqmod.read_state(state)
     except ValueError:
         return "foreign", 0
+    if backend in seqmod.HARDWARE_BACKENDS and seqmod.is_dry_run_state(data):
+        return "none", 0
     manifest = roll_dir / "manifest.json"
     if data.get("content_fingerprint") != seqmod.manifest_fingerprint(manifest, mode):
         return "foreign", 0
@@ -324,6 +347,40 @@ def render_key(**fields) -> str:
     return sha256_bytes(json.dumps(fields, sort_keys=True).encode("utf-8"))
 
 
+ROLL_DIR_RE = re.compile(r"^roll_\d+$")
+ROLL_FILE_RE = re.compile(r"^(frame_\d{4}\.(png|txt)|manifest\.json|sequencer_state\.json(\.tmp)?)$")
+
+
+def _read_index(index_path: Path) -> dict | None:
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def owned_roll_dirs(out: Path, index: dict | None) -> list[Path]:
+    """Roll folders this tool created: listed in archive_index.json, or named
+    roll_<number> and holding a manifest or only files the renderer writes.
+    Other folders (roll_scans, notes, ...) are never touched."""
+    listed = set()
+    for roll in (index or {}).get("rolls") or []:
+        if isinstance(roll, dict) and isinstance(roll.get("directory"), str):
+            listed.add(roll["directory"])
+    owned = []
+    for d in sorted(out.iterdir()):
+        if not d.is_dir() or d.is_symlink():
+            continue
+        if d.name in listed and ROLL_DIR_RE.match(d.name):
+            owned.append(d)
+        elif ROLL_DIR_RE.match(d.name):
+            files = list(d.iterdir())
+            if (d / "manifest.json").is_file() or (files and all(
+                    f.is_file() and ROLL_FILE_RE.match(f.name) for f in files)):
+                owned.append(d)
+    return owned
+
+
 def prepare_out_dir(out: Path, key: str, overwrite: bool) -> str | None:
     """Make sure no stale frames from another render can be shot. Returns an error or None."""
     if out.exists() and not out.is_dir():
@@ -331,20 +388,21 @@ def prepare_out_dir(out: Path, key: str, overwrite: bool) -> str | None:
     if not out.is_dir():
         return None
     index_path = out / "archive_index.json"
-    roll_dirs = sorted(p for p in out.glob("roll_*") if p.is_dir())
+    index = _read_index(index_path) if index_path.is_file() else None
+    roll_dirs = owned_roll_dirs(out, index)
     if not index_path.is_file() and not roll_dirs:
         return None
-    old_key = None
-    if index_path.is_file():
-        try:
-            old_key = json.loads(index_path.read_text(encoding="utf-8")).get("render_key")
-        except (OSError, ValueError, AttributeError):
-            old_key = None
+    old_key = index.get("render_key") if index else None
     if old_key == key:
         return None  # same archive and settings: re-rendering is identical (resume)
     if not overwrite:
+        if not index_path.is_file():
+            names = ", ".join(d.name for d in roll_dirs[:5]) + (" ..." if len(roll_dirs) > 5 else "")
+            return (f"{out} holds an incomplete earlier render ({names} but no archive_index.json: the "
+                    "render was interrupted). Re-run with --overwrite to delete those roll folders and "
+                    "render again, or use a new --out-dir")
         return (f"{out} already holds a different archive render (other files or settings). "
-                "Use a new --out-dir, or --overwrite to delete its roll_* folders "
+                "Use a new --out-dir, or --overwrite to delete its roll_<n> folders "
                 "(including sequencer state) first")
     for d in roll_dirs:
         shutil.rmtree(d)
@@ -371,6 +429,9 @@ def parse_args(argv=None):
     p.add_argument("--backend", choices=["dry-run", "rpi", "gpio"], default="dry-run")
     p.add_argument("--roll", type=int, help="roll number to sequence (1-based)")
     p.add_argument("--resume", action="store_true", help="continue the next unfinished roll")
+    p.add_argument("--new-state", action="store_true",
+                   help="passed to sequencer.py: discard the roll's existing sequencer state and start "
+                        "that roll again (a dry-run state is replaced automatically on rpi/gpio)")
     p.add_argument("--time-scale", type=float, default=None,
                    help="passed to sequencer.py; default there: 1.0 on rpi/gpio, 0 on dry-run")
     return p.parse_args(argv)
@@ -382,6 +443,9 @@ def main(argv=None) -> int:
             or args.exposure_s < 0):
         print("error: --frames-per-roll must be >= 2, --font-size >= 1, --exposure-s a finite number >= 0",
               file=sys.stderr)
+        return 2
+    if args.resume and args.new_state:
+        print("error: --resume and --new-state cannot be combined", file=sys.stderr)
         return 2
     if args.time_scale is not None and (not math.isfinite(args.time_scale) or args.time_scale < 0):
         print("error: --time-scale must be a finite number >= 0", file=sys.stderr)
@@ -551,7 +615,7 @@ def main(argv=None) -> int:
     selected = args.roll
     if args.resume and selected is None:
         for roll_no in range(1, total_rolls + 1):
-            status, _done = roll_state(out / f"roll_{roll_no:02d}", args.mode)
+            status, _done = roll_state(out / f"roll_{roll_no:02d}", args.mode, args.backend)
             if status == "foreign":
                 print(f"error: roll {roll_no:02d} has a sequencer state from different content or "
                       "settings; refusing to resume", file=sys.stderr)
@@ -581,6 +645,8 @@ def main(argv=None) -> int:
         cmd += ["--time-scale", str(args.time_scale)]
     if args.resume and (roll_dir / STATE_NAME).is_file():
         cmd.append("--resume")
+    if args.new_state:
+        cmd.append("--new-state")
     print("sequencer:", " ".join(cmd))
     sys.stdout.flush()
     proc = subprocess.run(cmd)

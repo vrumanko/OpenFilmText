@@ -129,12 +129,14 @@ IDLE -> LOAD_FRAME -> DISPLAY -> SETTLE -> EXPOSE -> ADVANCE -> (next frame or C
 - Backend interface: `display(index, image)`, `display_black()`, `shutter(pulse_ms, hold)`, `shutter_open()`, `shutter_close()`, `advance()`. `DryRunBackend` logs every phase.
 - Without `--frames-dir`, use `--count N` to simulate N frames.
 - `--leader-frames N` fires the shutter N times with the display black before frame 1, so the motor drive winds past the fogged leader.
-- End-of-roll protection counts **shutter releases**: leader frames, exposed frames, and frames that were released but not completed before an abort (they are re-shot on resume). If the total would exceed `--max-frames` (default 36), the sequencer refuses to start (exit code 3).
+- End-of-roll protection counts **shutter releases**: leader frames, exposed frames, and frames that were released but not completed before an abort (they are re-shot on resume). If a new run would exceed `--max-frames` (default 36), the sequencer refuses to start (exit code 3) and lists the options: split the frames over more rolls (`archive_pipeline.py --frames-per-roll`), use fewer `--leader-frames`, or raise `--max-frames` only if the film really holds more exposures.
+- **A roll filled to `--max-frames` has no spare release.** The frame that was being exposed when a run was interrupted has used up one release, so on `--resume` the last frame(s) no longer fit. The sequencer then shoots every frame that still fits, saves the checkpoint, names the frames that remain unshot (also in the state file and run log as `unshot_frames`) and exits with code 3. Shoot those frames on a new roll. To keep a reserve, render with `--frames-per-roll 35` (or fewer) for a 36-exposure film.
 - All frame files are opened and their size checked against the display **before** the shutter is touched (exit code 2 on a bad or missing frame).
 - `--bulb` (shutter-timed only) holds the shutter contact closed for `--exposure-ms` instead of pulsing it. Combining it with dark-shroud is rejected (exit code 2).
 - `--advance-last` advances after the final frame as well.
 - `--time-scale` defaults to **1.0 (real time) on `--backend rpi/gpio`** and to 0 (no waiting) on `dry-run`. `--time-scale 0` is refused on hardware because every frame would be exposed for 0 ms.
-- `--log` writes a JSON run log with timestamps (UTC), mode, states, settings and counters. If a run is aborted (Ctrl+C, SIGTERM, or SIGHUP from a dropped SSH session) or fails, the sequencer first releases the shutter contact, then blanks the display; further signals during this cleanup are ignored.
+- `--log` writes a JSON run log with timestamps (UTC), mode, states, settings and counters. If a run is aborted (Ctrl+C, SIGTERM, or SIGHUP from a dropped SSH session) or fails, the sequencer first releases the shutter contact, then blanks the display; further signals during this cleanup are ignored. A run started with `nohup` keeps ignoring SIGHUP, so it carries on when the SSH session drops (`tmux` or `screen` work as well). If the terminal goes away, output stops quietly; the checkpoint and the run log are still written and the exit status is not affected.
+- On `--backend rpi/gpio` every exposure must be longer than 0 ms (`--exposure-ms`, `--exposure-s` or the manifest's `exposure_s`); 0 is refused with exit code 2.
 - `--quiet` suppresses all state and backend output.
 
 Exit codes: 0 success, 1 runtime error, 2 invalid arguments/input, 3 roll capacity exceeded, 4 backend not implemented.
@@ -251,7 +253,9 @@ Frame 01 of every roll is a cover / roll index (files with the same name are sho
 
 Leading indentation, runs of spaces and whitespace-only lines are kept exactly. Characters the font cannot draw (for example CJK or emoji with DejaVu Sans Mono) and control characters stop the render with exit code 2 and a list of the code points, instead of becoming identical "missing glyph" boxes on film.
 
-Re-rendering the same files with the same settings into the same `--out-dir` is allowed (that is how `--resume` works). A different archive or different settings in a used `--out-dir` is refused unless `--overwrite` is given, which deletes the old `roll_*` folders (including their sequencer state) first.
+Re-rendering the same files with the same settings into the same `--out-dir` is allowed (that is how `--resume` works). A different archive or different settings in a used `--out-dir` is refused unless `--overwrite` is given, which deletes the old roll folders (including their sequencer state) first. `--overwrite` deletes only folders the pipeline created: those listed in `archive_index.json`, and `roll_<number>` folders that hold a `manifest.json` or only rendered frames. Other folders such as `roll_scans` are never touched. If an earlier render was interrupted (roll folders but no `archive_index.json`), the pipeline says so and asks for `--overwrite`.
+
+The roll index (frame 01) text file lists the table row by row across the columns, the way OCR reads the page.
 
 ## Manifest, checkpoints and resume
 
@@ -263,7 +267,9 @@ python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manife
     --backend dry-run --state-file output/archive/roll_01/sequencer_state.json --resume
 ```
 
-`--exposure-s` sets the fallback exposure in seconds when a manifest frame has no `exposure_s`. The checkpoint is written atomically at the start of the run, before every shutter release and right after every frame closes (before the advance wait). It stores a **content fingerprint** of the frames (order, content hashes, exposures, mode; the cover's render timestamp is ignored). `--resume` refuses a checkpoint whose fingerprint differs, so a different text can never be reported as "already shot". Starting without `--resume` while the checkpoint exists is refused; use `--new-state` to discard it deliberately.
+`--exposure-s` sets the fallback exposure in seconds when a manifest frame has no `exposure_s`. The checkpoint is written atomically at the start of the run, before every shutter release and right after every frame closes (before the advance wait). It stores a **content fingerprint** of the frames (order, content hashes, exposures, mode; the cover's render timestamp is ignored). `--resume` refuses a checkpoint whose fingerprint differs, so a different text can never be reported as "already shot". Starting without `--resume` while the checkpoint exists is refused; use `--new-state` to discard it deliberately (`archive_pipeline.py --new-state` passes it on).
+
+The checkpoint also records the backend (`backend`, `is_dry_run`). **A dry run never counts as film progress:** on `--backend rpi/gpio` a checkpoint written by `dry-run` is ignored and replaced (a note says so), both on a normal start and with `--resume`, so trying the dry run first never blocks the real run or makes `--resume` report "all rolls already completed". The other way round, a dry run refuses to change a checkpoint with real hardware progress; use another `--state-file` for it (or `--new-state` to discard the real progress on purpose). A failed start (for example GPIO unavailable or roll too long) leaves no empty checkpoint behind.
 
 ## Fonts
 
@@ -298,7 +304,7 @@ python3 software/verify_scan.py scan_negative.png \
 
 The content-frame header looks like `ROLL 01/02 | FR 02/36 | filename`. The footer looks like `SHA256: <first 16 hex>`; the manifest stores the full 64-hex SHA-256 of the exact UTF-8 frame text in `text_sha256`. Only the last `SHA256:` line is taken as the footer, so body text containing a similar line is not mistaken for it. Common OCR confusions in the footer (`O`/`0`, `l`/`1`, `S`/`5`) are corrected, and one remaining wrong digit is tolerated; an unreadable footer is reported as such, not as a mismatch.
 
-CER, WER and line accuracy compare the OCR body (header and footer removed) with the expected text. Result and exit code:
+CER, WER and line accuracy compare the OCR body (header and footer removed from the OCR text only) with the unmodified expected text, so a body that itself contains a `SHA256: ...` or `ROLL .. | FR ..` line still compares exactly. Blank lines are ignored on both sides, since OCR adds and drops them freely. The edit distance is exact and bit-parallel, so a dense 12,000-character frame compares in well under a second. Result and exit code:
 
 | Result | Exit | Meaning |
 |---|---|---|

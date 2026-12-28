@@ -66,6 +66,9 @@ def ev_ladder(start_s: float, end_s: float, step: str) -> list[float]:
         raise ValueError("exposure range must be positive and end >= start")
     if end_s > 3600:
         raise ValueError("--exposure-max must be <= 3600 s")
+    if start_s < 0.001:
+        raise ValueError("--exposure-min must be >= 0.001 s (the sequencer times exposures in whole "
+                         "milliseconds)")
     if step == "1/2":
         ratio = math.sqrt(2.0)
     elif step == "1/3":
@@ -96,7 +99,7 @@ def format_exposure(seconds: float) -> str:
 
 def ev_steps(exposures: list[float]) -> list[float]:
     """EV difference between consecutive exposures, rounded to 0.01 EV."""
-    return [round(math.log2(b / a), 2) for a, b in zip(exposures, exposures[1:])]
+    return [round(math.log2(b / a), 2) for a, b in zip(exposures, exposures[1:]) if a > 0 and b > 0]
 
 
 def select_exposures(exposures: list[float], frames: int, groups: int) -> list[float]:
@@ -359,7 +362,14 @@ def main(argv=None) -> int:
         print(f"note: {len(plan)} of {args.frames} frames used (every combination once)", file=sys.stderr)
 
     out = Path(args.output)
-    out.mkdir(parents=True, exist_ok=True)
+    if out.exists() and not out.is_dir():
+        print(f"error: --output {out} exists and is not a directory", file=sys.stderr)
+        return 2
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"error: cannot create --output {out}: {exc}", file=sys.stderr)
+        return 2
     manifest_frames = []
     font_name = ""
     for item in plan:

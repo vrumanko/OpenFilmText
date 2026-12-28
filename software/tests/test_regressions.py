@@ -10,8 +10,11 @@ Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -130,13 +133,15 @@ class PipelineRegressions(Tmp):
             rows = [{"file": f"file_{i:02d}.txt", "frames": f"{i + 2:02d}"} for i in range(n)]
             img, lines = ap.render_cover("T", 1, 1, rows, "0" * 64, "white", None, "now", "now")
             self.assertLessEqual(img.info["oft_bottom_y"], 1080)
-            listed = [ln for ln in lines if ln.startswith("file_")]
+            # Rows are written in reading order, several cells per line.
+            listed = [name for ln in lines for name in re.findall(r"file_\d+\.txt", ln)]
+            more = [int(m) for ln in lines for m in re.findall(r"\+(\d+) more", ln)]
             if n <= 35:
                 self.assertEqual(len(listed), n)
+                self.assertEqual(more, [])
             else:
-                self.assertTrue(any(ln.startswith("+") and "more" in ln for ln in lines))
-                self.assertEqual(len(listed) + int(next(ln for ln in lines if ln.startswith("+"))
-                                                   .split()[0][1:]), n)
+                self.assertEqual(len(more), 1)
+                self.assertEqual(len(listed) + more[0], n)
 
     def test_m3_same_named_files_stay_distinct(self):
         a = self.write("a/notes.txt", "alpha\n")
@@ -390,7 +395,7 @@ class StubDisplay:
         self.events.append(("close", time.monotonic()))
 
 
-class RPiRegressions(Tmp):
+class RPiStubBase(Tmp):
     def setUp(self):
         super().setUp()
         self.frames = self.root / "frames"
@@ -421,6 +426,9 @@ class RPiRegressions(Tmp):
 
     def kinds(self):
         return [k for k, _t in self.events]
+
+
+class RPiRegressions(RPiStubBase):
 
     def test_c1_default_time_scale_exposes_in_real_time(self):
         rc = self.seq("--exposure-ms", "150", "--mirror-settle-ms", "0", "--post-blank-ms", "0",
@@ -460,6 +468,9 @@ class RPiRegressions(Tmp):
     def test_h5_sighup_releases_shutter(self):
         if not hasattr(signal, "SIGHUP"):
             self.skipTest("no SIGHUP on this platform")
+        if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:  # suite started under nohup
+            signal.signal(signal.SIGHUP, signal.SIG_DFL)
+            self.addCleanup(signal.signal, signal.SIGHUP, signal.SIG_IGN)
         prev = signal.getsignal(signal.SIGHUP)
         rc = self._abort_with(signal.SIGHUP)
         self.assertEqual(rc, 1)
@@ -527,7 +538,7 @@ class RPiRegressions(Tmp):
 # --------------------------------------------------------------------------
 # Scan verifier
 # --------------------------------------------------------------------------
-class VerifyRegressions(Tmp):
+class VerifyBase(Tmp):
     def prepare(self):
         src = self.write("src/alpha.txt", ("Alpha archival paragraph about film text. " * 30 + "\n") * 4)
         out = self.root / "archive"
@@ -544,6 +555,9 @@ class VerifyRegressions(Tmp):
         proc = run([VERIFY, image, "--manifest", manifest, "--frame", frame_no, "--ocr-text", ocr,
                     "--report-json", report, *extra])
         return proc, (json.loads(report.read_text()) if report.is_file() else None)
+
+
+class VerifyRegressions(VerifyBase):
 
     def test_h10_manifest_text_file_used_and_garbage_body_fails(self):
         image, manifest, frame, expected = self.prepare()
@@ -668,6 +682,413 @@ class BracketRegressions(Tmp):
         for extra in (["--exposure-min", "nan"], ["--film-stock", "x" * 200]):
             proc = run([BRACKET, "--output", self.root / "b", *extra])
             self.assertEqual(proc.returncode, 2, extra)
+            self.assertNotIn("Traceback", proc.stderr)
+
+
+# --------------------------------------------------------------------------
+# Retest report (report 2): N1-N16
+# --------------------------------------------------------------------------
+DEJAVU_MONO = next((p for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                                "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+                                "/usr/share/fonts/TTF/DejaVuSansMono.ttf") if Path(p).is_file()), None)
+
+
+def _dp_levenshtein(a, b) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        cur = [i]
+        for j, cb in enumerate(b, start=1):
+            cur.append(min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+class BrokenStream:
+    """A terminal that went away: every write fails like a hung-up tty."""
+
+    def write(self, _s):
+        raise OSError(5, "Input/output error")
+
+    def flush(self):
+        raise OSError(5, "Input/output error")
+
+
+class RetestSequencer(Tmp):
+    """Dry-run sequencer cases (N1, N3, N4, N16)."""
+
+    def seq(self, *args):
+        return sequencer.main([*map(str, args), "--quiet"])
+
+    def state(self, path=None) -> dict:
+        return json.loads((path or self.root / "state.json").read_text())
+
+    def test_n1_state_records_backend(self):
+        manifest = make_manifest(self.root / "roll", 2)
+        st = self.root / "state.json"
+        self.assertEqual(self.seq("--manifest", manifest, "--state-file", st), 0)
+        self.assertEqual(self.state()["backend"], "dry-run")
+        self.assertTrue(self.state()["is_dry_run"])
+        self.assertTrue(sequencer.is_dry_run_state(self.state()))
+        self.assertFalse(sequencer.is_dry_run_state({"backend": "rpi", "is_dry_run": False}))
+
+    def test_n3_failed_start_leaves_no_empty_state_file(self):
+        manifest = make_manifest(self.root / "roll", 4)
+        st = self.root / "state.json"
+        log = self.root / "run.json"
+        # Roll too long: refused after the write test.
+        self.assertEqual(self.seq("--manifest", manifest, "--state-file", st, "--log", log,
+                                  "--max-frames", "2"), 3)
+        self.assertFalse(st.exists())
+        self.assertFalse(log.exists())
+        # Backend start failure (GPIO unavailable) on hardware.
+        orig = sequencer.RPiBackend
+
+        def failing(**_kw):
+            raise RuntimeError("GPIO unavailable")
+
+        sequencer.RPiBackend = failing
+        try:
+            rc = self.seq("--manifest", manifest, "--state-file", st, "--backend", "rpi",
+                          "--time-scale", "0.01")
+        finally:
+            sequencer.RPiBackend = orig
+        self.assertEqual(rc, 1)
+        self.assertFalse(st.exists())
+        # An empty file left by an older version no longer blocks the next start.
+        st.write_text("")
+        self.assertEqual(self.seq("--manifest", manifest, "--state-file", st), 0)
+        self.assertEqual(self.state()["completed_frames"], [1, 2, 3, 4])
+
+    def test_n4_resume_of_interrupted_full_roll_shoots_what_fits(self):
+        manifest = make_manifest(self.root / "roll", 6)
+        st = self.root / "state.json"
+        log = self.root / "resume.json"
+        with Interrupt("display", 3):
+            self.assertEqual(self.seq("--manifest", manifest, "--state-file", st, "--max-frames", "6"), 1)
+        self.assertEqual(self.state()["shutter_releases"], 3)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = self.seq("--manifest", manifest, "--state-file", st, "--resume", "--max-frames", "6",
+                          "--log", log)
+        self.assertEqual(rc, 3, err.getvalue())
+        data = self.state()
+        self.assertEqual(data["completed_frames"], [1, 2, 3, 4, 5])
+        self.assertEqual(data["shutter_releases"], 6)
+        self.assertEqual(data["unshot_frames"], [6])
+        self.assertIn("3 frame(s) that still fit (3-5)", err.getvalue())
+        self.assertIn("frame(s) 6 remain unshot", err.getvalue())
+        run_log = json.loads(log.read_text())
+        self.assertEqual(run_log["status"], "END_OF_ROLL")
+        self.assertEqual(run_log["unshot_frames"], [6])
+        # The roll is now full: nothing more is fired, the missing frame is named.
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = self.seq("--manifest", manifest, "--state-file", st, "--resume", "--max-frames", "6")
+        self.assertEqual(rc, 3)
+        self.assertIn("roll is full; frame(s) 6 were never shot", err.getvalue())
+        self.assertEqual(self.state()["shutter_releases"], 6)
+
+    def test_n4_fresh_overlong_roll_is_still_refused_with_options(self):
+        manifest = make_manifest(self.root / "roll", 7)
+        st = self.root / "state.json"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = self.seq("--manifest", manifest, "--state-file", st, "--max-frames", "6")
+        self.assertEqual(rc, 3)
+        self.assertIn("options:", err.getvalue())
+        self.assertIn("no spare release", err.getvalue())
+        self.assertFalse(st.exists())
+
+    def test_n16_closed_terminal_still_writes_run_log(self):
+        log = self.root / "run.json"
+        proc = subprocess.Popen([sys.executable, str(SEQUENCER), "--count", "3", "--log", str(log)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc.stdout.close()  # the terminal goes away before the first line
+        err = proc.stderr.read().decode()
+        proc.stderr.close()
+        self.assertEqual(proc.wait(), 0, err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(json.loads(log.read_text())["status"], "COMPLETE")
+
+    def test_n16_output_errors_during_run_are_tolerated(self):
+        log = self.root / "run.json"
+        saved = sys.stdout
+        sys.stdout = BrokenStream()
+        try:
+            rc = sequencer.main(["--count", "2", "--log", str(log)])
+        finally:
+            replaced, sys.stdout = sys.stdout, saved
+            if replaced is not saved and hasattr(replaced, "close") and not isinstance(replaced, BrokenStream):
+                replaced.close()
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(log.read_text())["status"], "COMPLETE")
+
+
+class RetestRPi(RPiStubBase):
+    """Hardware-backend cases with recording stubs (N1, N8, N11)."""
+
+    def dry(self, *args):
+        return sequencer.main(["--frames-dir", str(self.frames), "--quiet", *map(str, args)])
+
+    def frames_shown(self):
+        return self.kinds().count("frame")
+
+    def test_n1_dry_run_state_never_blocks_or_fakes_a_real_run(self):
+        st = self.root / "state.json"
+        self.assertEqual(self.dry("--state-file", st), 0)
+        self.assertEqual(json.loads(st.read_text())["backend"], "dry-run")
+        # Normal start: the dry-run state is replaced, every frame is shot.
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = sequencer.main(["--backend", "rpi", "--frames-dir", str(self.frames), "--state-file",
+                                 str(st), "--time-scale", "0.01", "--log", str(self.root / "run.json")])
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertIn("dry-run progress only", err.getvalue())
+        self.assertEqual(self.frames_shown(), 2)
+        data = json.loads(st.read_text())
+        self.assertEqual((data["backend"], data["is_dry_run"]), ("rpi", False))
+        self.assertTrue(json.loads((self.root / "run.json").read_text())["replaced_dry_run_state"])
+        # A dry run must not touch real progress...
+        self.assertEqual(self.dry("--state-file", st), 2)
+        self.assertEqual(self.dry("--state-file", st, "--resume"), 2)
+        self.assertEqual(json.loads(st.read_text())["backend"], "rpi")
+        # ...unless the user discards it explicitly.
+        self.assertEqual(self.dry("--state-file", st, "--new-state"), 0)
+        # --resume on a dry-run state shoots everything instead of "already completed".
+        self.events.clear()
+        self.assertEqual(self.seq("--state-file", st, "--resume", "--time-scale", "0.01"), 0)
+        self.assertEqual(self.frames_shown(), 2)
+        self.assertEqual(json.loads(st.read_text())["completed_frames"], [1, 2])
+
+    def test_n1_pipeline_hardware_run_after_dry_run(self):
+        src = self.write("a.txt", "content for the real roll\n")
+        out = self.root / "arch"
+        proc = run([PIPELINE, src, "--out-dir", out, "--run-sequencer"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        roll = out / "roll_01"
+        self.assertEqual(ap.roll_state(roll, "dark-shroud", "dry-run")[0], "complete")
+        self.assertEqual(ap.roll_state(roll, "dark-shroud", "rpi"), ("none", 0))
+        self.display.width, self.display.height = 1920, 1080
+        self.display.logical_size = (1920, 1080)
+        calls = []
+        orig_run = ap.subprocess.run
+
+        def fake_run(cmd, *a, **kw):
+            if len(cmd) < 2 or not str(cmd[1]).endswith("sequencer.py"):
+                return orig_run(cmd, *a, **kw)
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, sequencer.main([*map(str, cmd[2:]), "--quiet"]))
+
+        ap.subprocess.run = fake_run
+        out_buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(io.StringIO()):
+                rc = ap.main([str(src), "--out-dir", str(out), "--run-sequencer", "--backend", "rpi",
+                              "--resume", "--time-scale", "0.01"])
+        finally:
+            ap.subprocess.run = orig_run
+        self.assertEqual(rc, 0)
+        self.assertNotIn("all rolls already completed", out_buf.getvalue())
+        self.assertEqual(self.frames_shown(), 2)  # cover + content frame really shot
+        self.assertEqual(ap.roll_state(roll, "dark-shroud", "rpi")[0], "complete")
+        # --new-state is accepted and forwarded; it cannot be combined with --resume.
+        proc = run([PIPELINE, src, "--out-dir", out, "--run-sequencer", "--new-state"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("--new-state", next(ln for ln in proc.stdout.splitlines() if ln.startswith("sequencer:")))
+        proc = run([PIPELINE, src, "--out-dir", out, "--run-sequencer", "--new-state", "--resume"])
+        self.assertEqual(proc.returncode, 2)
+
+    def test_n8_nohup_keeps_ignoring_sighup(self):
+        if not hasattr(signal, "SIGHUP"):
+            self.skipTest("no SIGHUP on this platform")
+        prev = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        try:
+            orig_frame = self.display.display_frame
+
+            def frame_then_hangup(path):
+                orig_frame(path)
+                os.kill(os.getpid(), signal.SIGHUP)
+
+            self.display.display_frame = frame_then_hangup
+            rc = self.seq("--time-scale", "0.01")
+            self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+        finally:
+            signal.signal(signal.SIGHUP, prev)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.frames_shown(), 2)
+        self.assertIn("COMPLETE", (self.root / "run.json").read_text())
+
+    def test_n11_zero_exposure_refused_on_hardware(self):
+        for extra in (["--exposure-ms", "0"], ["--exposure-s", "0.0004"]):
+            self.assertEqual(self.seq("--time-scale", "0.01", *extra), 2, extra)
+        self.assertEqual(self.events, [])
+        # Still allowed on dry-run.
+        self.assertEqual(sequencer.main(["--count", "1", "--exposure-ms", "0", "--quiet"]), 0)
+
+
+class RetestPipeline(Tmp):
+    """Archive pipeline cases (N6, N7, N10, N12)."""
+
+    def test_n6_cover_text_in_reading_order(self):
+        rows = [{"file": f"file_{i:02d}.txt", "frames": f"{i + 2:02d}"} for i in range(20)]
+        _img, lines = ap.render_cover("T", 1, 1, rows, "0" * 64, "white", None, "now", "now")
+        self.assertIn("File Frames File Frames", lines)
+        self.assertIn("file_00.txt 02 file_10.txt 12", lines)
+        self.assertIn("file_09.txt 11 file_19.txt 21", lines)
+
+    def test_n7_overwrite_keeps_unrelated_folders(self):
+        a = self.write("a.txt", "first\n")
+        b = self.write("b.txt", "second\n")
+        out = self.root / "out"
+        self.assertEqual(run([PIPELINE, a, "--out-dir", out]).returncode, 0)
+        (out / "roll_scans").mkdir()
+        (out / "roll_scans" / "scan_01.tif").write_bytes(b"scan")
+        (out / "roll_99").mkdir()
+        (out / "roll_99" / "notes.txt").write_text("my notes")
+        (out / "roll_07").mkdir()
+        (out / "roll_07" / "frame_0001.png").write_bytes(b"stale")
+        proc = run([PIPELINE, b, "--out-dir", out, "--overwrite"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual((out / "roll_scans" / "scan_01.tif").read_bytes(), b"scan")
+        self.assertEqual((out / "roll_99" / "notes.txt").read_text(), "my notes")
+        self.assertFalse((out / "roll_07").exists())
+        self.assertTrue((out / "roll_01" / "manifest.json").is_file())
+
+    def test_n10_index_header_never_overlaps_next_column(self):
+        fonts = [None] + ([DEJAVU_MONO] if DEJAVU_MONO else [])
+        for font_path in fonts:
+            for size, _row_h, cols in ap.COVER_TABLE_LAYOUTS:
+                font, _ = rf.load_font(font_path, size)
+                col_w, name_w, dx = ap.cover_table_columns(font, cols, ap.ACTIVE_W - 96)
+                self.assertGreater(name_w, 100)
+                for word in ("Frames", "00-00"):
+                    self.assertLess(dx + rf.text_width(font, word), col_w,
+                                    f"{word} overlaps the next column ({font_path}, {size}px, {cols} cols)")
+
+    def test_n12_interrupted_render_is_reported_as_incomplete(self):
+        src = self.write("a.txt", "content\n")
+        out = self.root / "out"
+        self.assertEqual(run([PIPELINE, src, "--out-dir", out]).returncode, 0)
+        (out / "archive_index.json").unlink()  # render stopped before the index was written
+        proc = run([PIPELINE, src, "--out-dir", out])
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("incomplete earlier render", proc.stderr)
+        self.assertIn("--overwrite", proc.stderr)
+        self.assertNotIn("different archive", proc.stderr)
+        self.assertEqual(run([PIPELINE, src, "--out-dir", out, "--overwrite"]).returncode, 0)
+
+
+class RetestRenderer(Tmp):
+    """Glyph check from the font's cmap (N9)."""
+
+    def test_n9_unmapped_combining_marks_are_rejected(self):
+        fonts = [None] + ([DEJAVU_MONO] if DEJAVU_MONO else [])
+        for font_path in fonts:
+            font, name = rf.load_font(font_path, 12)
+            if rf.font_codepoints(font) is None:
+                continue
+            bad = rf.find_unsupported_chars("a\u0342 \u05d0\u05b8 ok", font)
+            self.assertIn("\u0342", bad, name)
+            self.assertIn("\u05b8", bad, name)
+            self.assertEqual(rf.find_unsupported_chars("Žluťoučký kůň Grüße Ωμέγα Привет\t\n", font), [])
+        if DEJAVU_MONO:
+            cmap = rf.font_codepoints(rf.load_font(DEJAVU_MONO, 12)[0])
+            self.assertIn(ord("A"), cmap)
+            self.assertNotIn(0x0342, cmap)
+            self.assertNotIn(0x05B8, cmap)
+        self.assertIsNone(rf._parse_cmap(b"not a font at all"))
+        src = self.write("niqqud.txt", "\u05d0\u05b8\n")
+        proc = run([PIPELINE, src, "--out-dir", self.root / "arch"])
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("U+05B8", proc.stderr)
+
+
+class RetestVerify(VerifyBase):
+    """Scan verifier cases (N5, N6, N15)."""
+
+    def test_n5_body_with_checksum_or_header_lines_passes(self):
+        body = ("Release notes\nSHA256: 0123456789abcdef0123\n"
+                "ROLL 01/01 | FR 02/05 | quoted.txt\nend of body\n")
+        src = self.write("src/quote.txt", body)
+        out = self.root / "q"
+        self.assertEqual(run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", "5"]).returncode, 0)
+        manifest = out / "roll_01" / "manifest.json"
+        frame = json.loads(manifest.read_text())["frames"][1]
+        expected = (out / "roll_01" / frame["text_file"]).read_text(encoding="utf-8")
+        footer = f"SHA256: {frame['text_sha256'][:16]}"
+        proc, rep = self.verify(out / "roll_01" / "frame_0002.png", manifest, 2,
+                                f"{frame['label']}\n{expected}\n{footer}\n")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(rep["result"], "PASS")
+        self.assertEqual(rep["cer"], 0.0)
+
+    def test_n6_roll_index_with_ocr_blank_lines_passes(self):
+        self.assertEqual(vs.normalize_text("a\n\n  \nb  c\n\n"), "a\nb c")
+        sources = [self.write(f"src/f{i:02d}.txt", f"file {i}\n") for i in range(20)]
+        out = self.root / "idx"
+        proc = run([PIPELINE, *sources, "--out-dir", out])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        manifest = out / "roll_01" / "manifest.json"
+        expected = (out / "roll_01" / "frame_0001.txt").read_text(encoding="utf-8")
+        ocr = "\n\n".join(expected.splitlines()) + "\n\n"  # OCR puts blank lines between rows
+        proc, rep = self.verify(out / "roll_01" / "frame_0001.png", manifest, 1, ocr)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(rep["result"], "PASS")
+        self.assertEqual(rep["cer"], 0.0)
+
+    def test_n15_edit_distance_is_exact_and_fast(self):
+        import random
+        rnd = random.Random(15)
+        for _ in range(400):
+            a = "".join(rnd.choice("ab c\n") for _ in range(rnd.randint(0, 30)))
+            b = "".join(rnd.choice("abd c") for _ in range(rnd.randint(0, 30)))
+            self.assertEqual(vs.levenshtein(a, b), _dp_levenshtein(a, b), (a, b))
+            self.assertEqual(vs.levenshtein(a.split(), b.split()), _dp_levenshtein(a.split(), b.split()))
+        ref = "".join(rnd.choice("abcdefghijklmnopqrstuvwxyz0123456789 .,\n") for _ in range(11800))
+        hyp = list(ref)
+        for _ in range(300):
+            pos = rnd.randrange(len(hyp))
+            op = rnd.random()
+            if op < 0.4:
+                hyp[pos] = "#"
+            elif op < 0.7:
+                hyp.insert(pos, "@")
+            else:
+                del hyp[pos]
+        hyp = "".join(hyp)
+        start = time.process_time()
+        dist = vs.levenshtein(ref, hyp)
+        elapsed = time.process_time() - start
+        self.assertLess(elapsed, 1.0)
+        self.assertLessEqual(dist, 300)
+        self.assertLess(vs.cer(ref, hyp), 0.05)
+        # Exact on a slice that the reference DP can still check quickly.
+        self.assertEqual(vs.levenshtein(ref[:1500], hyp[:1500]), _dp_levenshtein(ref[:1500], hyp[:1500]))
+
+
+class RetestCalibration(Tmp):
+    """Calibration input validation (N11)."""
+
+    def test_n11_bracket_wide_range_and_file_output(self):
+        proc = run([BRACKET, "--output", self.root / "b", "--exposure-min", "1e-5", "--exposure-max", "100"])
+        self.assertEqual(proc.returncode, 2)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("--exposure-min", proc.stderr)
+        afile = self.write("plain.txt", "x")
+        proc = run([BRACKET, "--output", afile])
+        self.assertEqual(proc.returncode, 2)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(eb.ev_steps([0.0, 0.0, 1.0]), [])
+
+    def test_n11_chart_unwritable_path_and_spokes(self):
+        blocker = self.write("blocker", "x")
+        chart = SOFTWARE / "calibration" / "generate_test_chart.py"
+        proc = run([chart, "--output", blocker / "chart.png"])
+        self.assertEqual(proc.returncode, 2)
+        self.assertNotIn("Traceback", proc.stderr)
+        for spokes in ("0", "-3"):
+            proc = run([chart, "--output", self.root / "c.png", "--spokes", spokes])
+            self.assertEqual(proc.returncode, 2, spokes)
             self.assertNotIn("Traceback", proc.stderr)
 
 

@@ -256,6 +256,9 @@ def main(argv=None) -> int:
     if args.width < 64 or args.height < 64:
         print("error: --width and --height must be >= 64", file=sys.stderr)
         return 2
+    if args.spokes < 1:
+        print("error: --spokes must be >= 1", file=sys.stderr)
+        return 2
     try:
         img = generate(args)
         # generate() applies invert itself on the 'L' image; undo that here so that
@@ -267,8 +270,12 @@ def main(argv=None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     out = Path(args.output)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out)
+    except (OSError, ValueError) as exc:
+        print(f"error: cannot write --output {out}: {exc}", file=sys.stderr)
+        return 2
     extra = ""
     if args.canvas:
         extra = f", centred {(args.canvas[0] - args.width) // 2} px black pillarboxes, 3:2 active area {args.width}x{args.height}"

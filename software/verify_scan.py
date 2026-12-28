@@ -54,23 +54,43 @@ HEX_RE = re.compile(r"^[0-9a-f]+$")
 
 
 def levenshtein(a, b) -> int:
-    """Edit distance between two sequences (strings or lists of words)."""
+    """Exact edit distance between two sequences (strings or lists of words).
+
+    Bit-parallel algorithm of Myers (1999) in the global form of Hyyrö (2001),
+    using Python integers as bit vectors of any length: O(len(b)) big-integer
+    steps instead of len(a) * len(b) Python operations, so a dense
+    12,000-character frame compares in a fraction of a second.
+    """
     if a == b:
         return 0
-    if not a:
-        return len(b)
-    if not b:
-        return len(a)
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, start=1):
-        cur = [i]
-        for j, cb in enumerate(b, start=1):
-            ins = cur[j - 1] + 1
-            delete = prev[j] + 1
-            sub = prev[j - 1] + (0 if ca == cb else 1)
-            cur.append(min(ins, delete, sub))
-        prev = cur
-    return prev[-1]
+    m, n = len(a), len(b)
+    if not m:
+        return n
+    if not n:
+        return m
+    if m > n:
+        a, b, m, n = b, a, n, m
+    peq: dict = {}
+    for i, item in enumerate(a):
+        peq[item] = peq.get(item, 0) | (1 << i)
+    full = (1 << m) - 1
+    high = 1 << (m - 1)
+    pv, mv, score = full, 0, m
+    for item in b:
+        eq = peq.get(item, 0)
+        xv = eq | mv
+        xh = (((eq & pv) + pv) ^ pv) | eq
+        ph = mv | (~(xh | pv) & full)
+        mh = pv & xh
+        if ph & high:
+            score += 1
+        elif mh & high:
+            score -= 1
+        ph = ((ph << 1) | 1) & full
+        mh = (mh << 1) & full
+        pv = mh | (~(xv | ph) & full)
+        mv = ph & xv
+    return score
 
 
 def cer(reference: str, hypothesis: str) -> float:
@@ -94,11 +114,8 @@ def wer(reference: str, hypothesis: str) -> float:
 def normalize_text(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.split("\n")]
-    while lines and lines[0] == "":
-        lines.pop(0)
-    while lines and lines[-1] == "":
-        lines.pop()
-    return "\n".join(lines)
+    # Blank lines carry no text on film, and OCR adds or drops them freely.
+    return "\n".join(line for line in lines if line)
 
 
 def line_accuracy(reference: str, hypothesis: str) -> float:
@@ -462,7 +479,9 @@ def main(argv=None) -> int:
     cer_ok = False
     body_status = "not verified (no expected text; use --expected-text or a manifest with text_file)"
     if expected_text is not None:
-        ref = normalize_text(strip_header_footer(expected_text))
+        # The expected text is the frame body exactly as rendered (manifest
+        # text_file): it has no header or footer, so nothing is stripped from it.
+        ref = normalize_text(expected_text)
         cer_value = cer(ref, body)
         wer_value = wer(ref, body)
         line_value = line_accuracy(ref, body)

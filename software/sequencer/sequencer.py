@@ -81,6 +81,52 @@ def utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds")
 
 
+def _silence(name: str) -> None:
+    """Send further output of sys.<name> to /dev/null after the terminal went away."""
+    try:
+        devnull = open(os.devnull, "w", encoding="utf-8")
+    except OSError:
+        return
+    old = getattr(sys, name, None)
+    setattr(sys, name, devnull)
+    try:
+        # Point the old descriptor at /dev/null too, so the interpreter's final
+        # flush cannot fail (that would turn the exit status into 120).
+        os.dup2(devnull.fileno(), old.fileno())
+    except (AttributeError, OSError, ValueError):
+        pass
+
+
+def _print(*args, file=None, **kw) -> None:
+    """print() that never fails: a closed terminal (dropped SSH session, closed
+    window) must not stop the cleanup, the state checkpoint or the run log."""
+    name = "stderr" if file is not None and file is sys.stderr else "stdout"
+    stream = sys.stdout if file is None else file
+    try:
+        print(*args, file=stream, flush=True, **kw)
+    except (BrokenPipeError, OSError, ValueError):
+        _silence(name)
+
+
+def is_dry_run_state(data: dict) -> bool:
+    """True if a state file records simulated (dry-run) progress only."""
+    return isinstance(data, dict) and (data.get("is_dry_run") is True or data.get("backend") == "dry-run")
+
+
+def format_frames(indices) -> str:
+    """Compact frame list: [3, 4, 5, 9] -> '3-5, 9'."""
+    nums = sorted(set(indices))
+    parts: list[str] = []
+    i = 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        parts.append(str(nums[i]) if i == j else f"{nums[i]}-{nums[j]}")
+        i = j + 1
+    return ", ".join(parts)
+
+
 class Backend:
     name = "base"
 
@@ -128,7 +174,7 @@ class DryRunBackend(Backend):
     def _say(self, msg: str) -> None:
         self.actions.append(msg)
         if self.verbose:
-            print(f"    [dry-run] {msg}")
+            _print(f"    [dry-run] {msg}")
 
     def display(self, frame_index: int, image: Path | None) -> None:
         self._say(f"display frame {frame_index}" + (f" from {image}" if image else " (no image file)"))
@@ -186,7 +232,7 @@ class RPiBackend(Backend):
 
     def _say(self, msg: str) -> None:
         if self.verbose:
-            print(f"    [rpi] {msg}")
+            _print(f"    [rpi] {msg}")
 
     def setup(self) -> None:
         self.shutter_close()
@@ -318,6 +364,11 @@ class Sequencer:
         self.advanced = 0
         self.shutter_held = False
         self.in_progress: int | None = None
+        # Frames left unshot because the roll has no film left for them (resume
+        # of an interrupted full roll, see main()).
+        self.deferred: set[int] = set(getattr(args, "deferred_frames", None) or ())
+        to_shoot = [f.index for f in frames if f.index not in self.deferred]
+        self.last_index = max(to_shoot) if to_shoot else None
 
     def log(self, state: str, frame: int | None = None, **extra) -> None:
         self.state = state
@@ -327,7 +378,7 @@ class Sequencer:
         if not self.args.quiet:
             label = f" frame {frame}" if frame is not None else ""
             more = " ".join(f"{k}={v}" for k, v in extra.items())
-            print(f"[{state}]{label} {more}".rstrip())
+            _print(f"[{state}]{label} {more}".rstrip())
 
     def wait(self, ms: int) -> None:
         if ms > 0 and self.args.time_scale > 0:
@@ -379,7 +430,7 @@ class Sequencer:
 
     def _advance_after(self, idx: int, **extra) -> None:
         a = self.args
-        last = idx == self.frames[-1].index
+        last = idx == self.last_index
         if not last or a.advance_last:
             self.log("ADVANCE", idx, dwell_ms=a.advance_dwell_ms, **extra)
             self.backend.advance()
@@ -394,6 +445,9 @@ class Sequencer:
             image = spec.path
             if idx in self.completed:
                 self.log("SKIP_FRAME", idx, note="already completed; resume")
+                continue
+            if idx in self.deferred:
+                self.log("NOT_SHOT", idx, note="no film left within --max-frames")
                 continue
             exposure_ms = spec.exposure_ms
             self.log("LOAD_FRAME", idx, image=str(image) if image else None,
@@ -436,6 +490,9 @@ class Sequencer:
             image = spec.path
             if idx in self.completed:
                 self.log("SKIP_FRAME", idx, note="already completed; resume")
+                continue
+            if idx in self.deferred:
+                self.log("NOT_SHOT", idx, note="no film left within --max-frames")
                 continue
             exposure_ms = spec.exposure_ms
             self.log("LOAD_FRAME", idx, image=str(image) if image else None,
@@ -490,6 +547,9 @@ class Sequencer:
             "max_frames": self.args.max_frames,
             "started": self.started_at,
             "updated": utc_now(),
+            "backend": self.backend.name,
+            "is_dry_run": self.backend.name == "dry-run",
+            "unshot_frames": sorted(self.deferred),
             "mode": self.args.mode,
             "manifest": str(self.args.manifest) if getattr(self.args, "manifest", None) else None,
             "frames_total": len(self.frames),
@@ -655,6 +715,34 @@ def load_resume_state(args) -> dict:
             raise ValueError("--resume requires --state-file")
         return {}
     path = Path(args.state_file)
+    backend = getattr(args, "backend", "dry-run")
+    hardware = backend in HARDWARE_BACKENDS
+    if path.is_file():
+        try:
+            empty = path.stat().st_size == 0
+        except OSError:
+            empty = False
+        if empty:
+            # Left by a failed start of an older version: holds no progress.
+            return {}
+        try:
+            existing = read_state(path)
+        except ValueError:
+            existing = None
+        if existing is not None and hardware and is_dry_run_state(existing):
+            # A dry run never put anything on film: it must neither block a
+            # real run nor make --resume skip frames that were never shot.
+            if not args.quiet:
+                _print(f"note: {path} holds dry-run progress only (nothing was shot); "
+                       f"ignoring it and replacing it with this --backend {backend} run", file=sys.stderr)
+            args.replaced_dry_run_state = True
+            return {}
+        if (existing is not None and not hardware and not is_dry_run_state(existing)
+                and existing.get("backend") in HARDWARE_BACKENDS and not getattr(args, "new_state", False)):
+            raise ValueError(
+                f"state file {path} records real --backend {existing.get('backend')} progress "
+                f"({existing.get('shutter_releases', 0)} shutter release(s)); a dry run must not change it. "
+                "Use another --state-file for the dry run")
     if not args.resume:
         if path.is_file() and not getattr(args, "new_state", False):
             try:
@@ -753,9 +841,14 @@ def _check_writable(path: Path) -> str | None:
     try:
         if path.is_dir():
             return f"{path} is a directory"
+        existed = path.exists()
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8"):
             pass
+        if not existed:
+            # Only a write test: a failed start must not leave an empty file
+            # that blocks the next start.
+            path.unlink()
     except OSError as exc:
         return f"cannot write {path}: {exc}"
     return None
@@ -796,58 +889,65 @@ def main(argv=None) -> int:
         args.backend = "dry-run"
     hardware = args.backend in HARDWARE_BACKENDS
     if args.exposure_s is not None and (not math.isfinite(args.exposure_s) or args.exposure_s < 0):
-        print("error: --exposure-s must be a finite number >= 0", file=sys.stderr)
+        _print("error: --exposure-s must be a finite number >= 0", file=sys.stderr)
         return 2
     if args.resume and not args.state_file:
-        print("error: --resume requires --state-file", file=sys.stderr)
+        _print("error: --resume requires --state-file", file=sys.stderr)
         return 2
     if args.resume and args.new_state:
-        print("error: --resume and --new-state cannot be combined", file=sys.stderr)
+        _print("error: --resume and --new-state cannot be combined", file=sys.stderr)
         return 2
     for name in ("settle_ms", "shutter_pulse_ms", "exposure_ms", "advance_dwell_ms", "leader_frames",
                  "mirror_settle_ms", "post_blank_ms"):
         if getattr(args, name) < 0:
-            print(f"error: --{name.replace('_', '-')} must be >= 0", file=sys.stderr)
+            _print(f"error: --{name.replace('_', '-')} must be >= 0", file=sys.stderr)
             return 2
     if args.max_frames < 1 or args.count < 1:
-        print("error: --max-frames and --count must be >= 1", file=sys.stderr)
+        _print("error: --max-frames and --count must be >= 1", file=sys.stderr)
         return 2
     if args.time_scale is None:
         args.time_scale = 1.0 if hardware else 0.0
     if not math.isfinite(args.time_scale) or args.time_scale < 0:
-        print("error: --time-scale must be a finite number >= 0", file=sys.stderr)
+        _print("error: --time-scale must be a finite number >= 0", file=sys.stderr)
         return 2
     if hardware and args.time_scale == 0:
-        print("error: --time-scale 0 skips every wait, so each frame would be exposed for 0 ms on real "
+        _print("error: --time-scale 0 skips every wait, so each frame would be exposed for 0 ms on real "
               "hardware; omit --time-scale (real time, 1.0) on --backend rpi/gpio", file=sys.stderr)
         return 2
     if hardware and args.time_scale != 1.0 and not args.quiet:
-        print(f"warning: --time-scale {args.time_scale} scales every exposure and wait on real hardware",
+        _print(f"warning: --time-scale {args.time_scale} scales every exposure and wait on real hardware",
               file=sys.stderr)
 
     try:
         frames = collect_frames(args)
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        _print(f"error: {exc}", file=sys.stderr)
         return 2
     if args.mode is None:
         args.mode = "dark-shroud"
     if args.mode == "dark-shroud" and args.bulb:
-        print("error: --bulb applies only to --mode shutter-timed; dark-shroud always uses Bulb",
+        _print("error: --bulb applies only to --mode shutter-timed; dark-shroud always uses Bulb",
               file=sys.stderr)
         return 2
+    if hardware:
+        zero = [f.index for f in frames if f.exposure_ms <= 0]
+        if zero:
+            _print(f"error: exposure must be > 0 ms on --backend {args.backend} (frame(s) "
+                   f"{format_frames(zero)}); a 0 s exposure only flashes the frame for about 1 ms. "
+                   "Set --exposure-s/--exposure-ms or the manifest exposure_s", file=sys.stderr)
+            return 2
     args.fingerprint = content_fingerprint(frames, args.mode, getattr(args, "manifest_data", None))
     try:
         args.resume_state = load_resume_state(args)
         frame_size = preflight_frames(frames, args.backend)
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        _print(f"error: {exc}", file=sys.stderr)
         return 2
     for label, value in (("--log", args.log), ("--state-file", args.state_file)):
         if value:
             problem = _check_writable(Path(value))
             if problem:
-                print(f"error: {label}: {problem}", file=sys.stderr)
+                _print(f"error: {label}: {problem}", file=sys.stderr)
                 return 2
 
     # End-of-roll protection counts shutter releases, including leader frames
@@ -858,11 +958,33 @@ def main(argv=None) -> int:
     leader_left = max(0, args.leader_frames - int(prior.get("leader_released", 0)))
     remaining = sum(1 for f in frames if f.index not in completed)
     needed = used + leader_left + remaining
+    args.deferred_frames = []
     if needed > args.max_frames:
         detail = f"{used} release(s) already used + " if used else ""
-        print(f"error: {detail}{leader_left} leader frame(s) + {remaining} frame(s) = {needed} shutter "
-              f"releases exceeds --max-frames {args.max_frames} (end-of-roll protection)", file=sys.stderr)
-        return 3
+        summary = (f"{detail}{leader_left} leader frame(s) + {remaining} frame(s) = {needed} shutter "
+                   f"releases exceeds --max-frames {args.max_frames} (end-of-roll protection)")
+        available = args.max_frames - used - leader_left
+        pending = [f.index for f in frames if f.index not in completed]
+        if args.resume and prior and available > 0:
+            # Resuming an interrupted roll: the frame that was being exposed
+            # used up one release, so the tail no longer fits. Shoot what fits
+            # and report the rest instead of shooting nothing.
+            args.deferred_frames = pending[available:]
+            _print(f"warning: {summary}. Shooting the {available} frame(s) that still fit "
+                   f"({format_frames(pending[:available])}); frame(s) "
+                   f"{format_frames(args.deferred_frames)} will NOT be shot on this roll. "
+                   "Raise --max-frames only if the film really has room left", file=sys.stderr)
+        else:
+            if args.resume and prior:
+                hint = (f"the roll is full; frame(s) {format_frames(pending)} were never shot. "
+                        "Shoot them on a new roll, or raise --max-frames only if the film really has room")
+            else:
+                hint = ("options: split the frames over more rolls (archive_pipeline.py --frames-per-roll), "
+                        "use fewer --leader-frames, or raise --max-frames only if the film really holds more "
+                        "exposures. Note: a roll filled to --max-frames has no spare release, so an "
+                        "interrupted exposure later leaves the last frame(s) unshot")
+            _print(f"error: {summary}; {hint}", file=sys.stderr)
+            return 3
 
     try:
         if hardware:
@@ -888,20 +1010,20 @@ def main(argv=None) -> int:
         else:
             backend = BACKENDS[args.backend]()
     except NotImplementedError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        _print(f"error: {exc}", file=sys.stderr)
         return 4
     except Exception as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        _print(f"error: {exc}", file=sys.stderr)
         return 1
 
     if frame_size:
         problem = backend.check_frame_size(frame_size)
         if problem is None and not hardware and tuple(frame_size) != EXPECTED_FRAME_SIZE and not args.quiet:
-            print(f"warning: frames are {frame_size[0]}x{frame_size[1]} px; the Waveshare 16103 shows "
+            _print(f"warning: frames are {frame_size[0]}x{frame_size[1]} px; the Waveshare 16103 shows "
                   f"{EXPECTED_FRAME_SIZE[0]}x{EXPECTED_FRAME_SIZE[1]} px", file=sys.stderr)
         if problem:
             backend.close()
-            print(f"error: {problem}", file=sys.stderr)
+            _print(f"error: {problem}", file=sys.stderr)
             return 2
 
     started = utc_now()
@@ -922,10 +1044,18 @@ def main(argv=None) -> int:
         aborting["flag"] = True
         raise KeyboardInterrupt(f"signal {signum}")
 
+    sighup = getattr(signal, "SIGHUP", None)
+    if sighup is not None and previous.get(sighup) == signal.SIG_IGN:
+        # Started under nohup: keep ignoring SIGHUP so a dropped SSH session
+        # does not abort the roll.
+        handled.remove(sighup)
+        previous.pop(sighup)
     for s in handled:
         signal.signal(s, _abort)
     try:
         status = seq.run()
+        if status == "COMPLETE" and seq.deferred:
+            status = "END_OF_ROLL"
     except KeyboardInterrupt as exc:
         status = "ABORTED"
         error = f"interrupted ({exc})" if str(exc) else "interrupted by user"
@@ -940,7 +1070,7 @@ def main(argv=None) -> int:
             except (OSError, ValueError):
                 pass
         try:
-            if status != "COMPLETE" or getattr(seq, "shutter_held", False):
+            if status not in ("COMPLETE", "END_OF_ROLL") or getattr(seq, "shutter_held", False):
                 # Never leave the shutter open (or the display lit) after an abort or
                 # error: release the contact first, then blank the display.
                 try:
@@ -952,8 +1082,11 @@ def main(argv=None) -> int:
                     backend.display_black()
                 except Exception:
                     pass
-                if status != "COMPLETE":
-                    seq.log("SHUTTER_CLOSE", None, note="safety close after abort/error")
+                if status not in ("COMPLETE", "END_OF_ROLL"):
+                    try:
+                        seq.log("SHUTTER_CLOSE", None, note="safety close after abort/error")
+                    except Exception:
+                        pass
                 try:
                     seq.save_state()
                 except Exception:
@@ -985,6 +1118,8 @@ def main(argv=None) -> int:
                 for f in frames
             ],
             "completed_frames": sorted(getattr(seq, "completed", []) or []),
+            "unshot_frames": sorted(getattr(seq, "deferred", set()) or []),
+            "replaced_dry_run_state": bool(getattr(args, "replaced_dry_run_state", False)),
             "shutter_releases": seq.releases,
             "content_fingerprint": args.fingerprint,
             "timings_ms": {
@@ -1006,17 +1141,27 @@ def main(argv=None) -> int:
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
             if not args.quiet:
-                print(f"run log written: {log_path}")
+                _print(f"run log written: {log_path}")
         except OSError as exc:
-            print(f"error: cannot write run log {log_path}: {exc}", file=sys.stderr)
+            _print(f"error: cannot write run log {log_path}: {exc}", file=sys.stderr)
             if not error:
                 return 1
 
     if error:
-        print(f"error: {error}", file=sys.stderr)
+        _print(f"error: {error}", file=sys.stderr)
         return 1
+    if status == "END_OF_ROLL":
+        _print(f"error: end of roll: {seq.exposed} frame(s) shot in this run; frame(s) "
+               f"{format_frames(seq.deferred)} remain unshot (no film left within --max-frames "
+               f"{args.max_frames}). Shoot them on a new roll", file=sys.stderr)
+        return 3
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    rc = main()
+    try:
+        sys.stdout.flush()
+    except (BrokenPipeError, OSError, ValueError):
+        _silence("stdout")
+    sys.exit(rc)
