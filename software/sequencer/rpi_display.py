@@ -20,7 +20,7 @@ Both drivers can show a true black (#000000) screen and restore the console
 state on close.
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations

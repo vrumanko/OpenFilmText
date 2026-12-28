@@ -20,7 +20,7 @@ Design proposal. The board has **not** been fabricated or tested on hardware yet
 | `openfilmtext_trigger.pretty/` | Project footprint library: 2.5 mm jack SJ1-2503A |
 | `fp-lib-table`, `sym-lib-table` | Library tables (project jack library + KiCad standard libraries) |
 | `docs/` | Schematic SVG/PDF/PNG, PCB top and bottom SVG/PNG |
-| `exports/` | Gerbers, Excellon drill, drill map, position file |
+| `exports/` | Gerbers, Excellon drill, drill map, position file (`openfilmtext_trigger-pos.csv`: comma-separated, millimetres) |
 
 ## Board
 
@@ -79,6 +79,13 @@ KiCad 9.0.2 `kicad-cli`:
 
 - `sch erc`: 0 errors, 0 warnings.
 - `pcb drc --schematic-parity`: 0 violations, 0 unconnected items, 0 parity issues.
+
+Position file:
+
+```bash
+kicad-cli pcb export pos --format csv --units mm --side both \
+  -o exports/openfilmtext_trigger-pos.csv openfilmtext_trigger.kicad_pcb
+```
 
 ## Licence
 

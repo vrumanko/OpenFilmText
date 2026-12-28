@@ -121,14 +121,27 @@ Default sequencer settings: --backend rpi, --gpio-pin 17 (BCM 17 = physical pin 
 
 | Raspberry Pi header | Signal | Connects to |
 |---|---|---|
-| Pin 11 | GPIO 17 (BCM) | 330 Ω resistor, then PC817 / 4N35 pin 1 (LED anode) |
-| Pin 9 | GND | PC817 / 4N35 pin 2 (LED cathode) |
-| — | isolated output | PC817 / 4N35 pin 4 (collector) and pin 3 (emitter) to the 2.5 mm plug for the Canon AE Motor Drive FN remote socket |
+| Pin 11 | GPIO 17 (BCM) | 330 Ω resistor, then PC817 pin 1 (LED anode) |
+| Pin 9 | GND | PC817 pin 2 (LED cathode) |
+| — | isolated output | PC817 pin 4 (collector) and pin 3 (emitter) to the 2.5 mm plug for the Canon AE Motor Drive FN remote socket |
+
+The table and the diagram are for the **PC817 / LTV-817 (DIP-4)** used on the trigger PCB. A **4N35** is a **DIP-6** with a different pinout; if you use one on a breadboard, wire it by its own pins:
+
+| 4N35 (DIP-6) pin | Function | Connects to |
+|---|---|---|
+| 1 | LED anode | 330 Ω resistor from GPIO 17 (physical pin 11) |
+| 2 | LED cathode | Pi GND (physical pin 9) |
+| 3 | not connected | — |
+| 4 | phototransistor emitter | negative contact of the 2.5 mm plug |
+| 5 | phototransistor collector | positive contact of the 2.5 mm plug |
+| 6 | base | leave open (or 1 MΩ to pin 4 against noise) |
+
+The 4N35 does not fit the PC817 footprint (U1, DIP-4) of the trigger PCB.
 
 330 Ω gives about (3.3 − 1.2) / 330 ≈ 6 mA LED current, within a comfortable range for a Pi GPIO.
 
 ```
- Raspberry Pi 40-pin header                         PC817 / 4N35 (DIP-4)
+ Raspberry Pi 40-pin header                         PC817 / LTV-817 (DIP-4)
  (pin 1 at the end nearest the SD card / corner)
 
         pin 9  GND  -------------------------------+
@@ -155,7 +168,7 @@ Default sequencer settings: --backend rpi, --gpio-pin 17 (BCM 17 = physical pin 
 
 Polarity on the isolated side: the phototransistor conducts in one direction. Before connecting the motor drive, measure the open-circuit voltage and polarity of the 2.5 mm remote socket with a multimeter (DC volts). Connect collector (pin 4) to the positive contact and emitter (pin 3) to the negative contact. If the reading is 0 V or the polarity is unclear, do not guess: re-check with the multimeter, and use a reed relay if the input is not polarity-defined. See section 4 and [camera_pinouts.md](camera_pinouts.md).
 
-Software behaviour: the pin starts released (contact open). shutter_open() asserts the LED for Bulb; shutter_close() releases it. Aborting the sequencer (Ctrl+C / SIGINT, or SIGTERM) blanks the display and releases the contact so the Canon New F-1 is not left in Bulb.
+Software behaviour: the pin starts released (contact open). shutter_open() asserts the LED for Bulb; shutter_close() releases it. Aborting the sequencer (Ctrl+C / SIGINT, SIGTERM or SIGHUP) first releases the contact, then blanks the display, so the Canon New F-1 is not left in Bulb; repeated signals during the cleanup are ignored.
 
 ## 10. Trigger PCB (KiCad)
 

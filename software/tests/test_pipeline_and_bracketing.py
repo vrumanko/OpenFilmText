@@ -2,7 +2,7 @@
 """Tests for exposure bracketing, the archival pipeline, and manifest resume.
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations

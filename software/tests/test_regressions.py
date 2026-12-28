@@ -658,6 +658,12 @@ class BracketRegressions(Tmp):
         self.assertTrue(any(s > 0.5 for s in manifest["ev_steps_actual"]))
         self.assertIn("actual steps", (out / "bracket_sheet.md").read_text())
 
+    def test_m10_single_exposure_message(self):
+        proc = run([BRACKET, "--output", self.root / "b1", "--frames", "4"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("a single exposure of", proc.stderr)
+        self.assertNotIn("actual steps  EV", proc.stderr)
+
     def test_l2_bracket_bad_values(self):
         for extra in (["--exposure-min", "nan"], ["--film-stock", "x" * 200]):
             proc = run([BRACKET, "--output", self.root / "b", *extra])

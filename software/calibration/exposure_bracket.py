@@ -14,7 +14,7 @@ Outputs:
   bracket_sheet.csv
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations
@@ -346,9 +346,14 @@ def main(argv=None) -> int:
     step_note = None
     if len(used) < len(ladder):
         steps = ev_steps(used)
+        if steps:
+            thinned = (f"{len(used)} exposures with actual steps "
+                       f"{', '.join(f'{s:g}' for s in steps)} EV")
+        else:
+            thinned = f"a single exposure of {used[0]:g} s per combination (no EV steps)"
         step_note = (f"{args.ev_step} EV requested, but the {len(ladder)}-step ladder x {groups} "
                      f"colour/font-size combination(s) needs {len(ladder) * groups} frames; thinned to "
-                     f"{len(used)} exposures with actual steps {', '.join(f'{s:g}' for s in steps)} EV")
+                     + thinned)
         print(f"warning: {step_note}", file=sys.stderr)
     if len(plan) < args.frames:
         print(f"note: {len(plan)} of {args.frames} frames used (every combination once)", file=sys.stderr)

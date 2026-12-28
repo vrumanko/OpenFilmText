@@ -21,7 +21,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install Pillow gpiozero pytest
-      - name: Unit and integration tests
+      - name: Unit, integration and documentation tests
         run: pytest -q software/tests
       - name: CLI smoke checks
         run: |
@@ -32,6 +32,8 @@ jobs:
           python software/archive_pipeline.py /tmp/oft_smoke.txt --out-dir /tmp/oft_archive --frames-per-roll 5
           python software/sequencer/sequencer.py --backend dry-run --count 2 --quiet
           python software/sequencer/sequencer.py --manifest /tmp/oft_bracket/manifest.json --backend dry-run --quiet
+      - name: README quickstart, verbatim (fresh clone, venv, pip install) in /tmp/oft_quickstart_test
+        run: python .github/scripts/check_readme_quickstart.py --workdir /tmp/oft_quickstart_test
 
   cad-check:
     runs-on: ubuntu-latest
@@ -41,5 +43,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y openscad
-      - name: Compile all 11 OpenSCAD parts and verify committed STL sync
-        run: python3 hardware/cad/check_stl_sync.py
+      - name: Compile all 11 OpenSCAD parts and verify STL sync, manifold and Z_min = 0
+        run: python3 hardware/cad/check_stl_sync.py --no-assembly
+      - name: Assembly / interference and fastener check
+        run: python3 hardware/cad/check_assembly.py

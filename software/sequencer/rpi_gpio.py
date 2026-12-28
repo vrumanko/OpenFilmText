@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Optocoupler shutter trigger via Raspberry Pi GPIO (gpiozero).
 
-The GPIO drives the LED of a PC817 / 4N35 optocoupler through a series
-resistor. Logical "on" means the isolated contact is closed (shutter release
+The GPIO drives the LED of a PC817 / LTV-817 optocoupler (DIP-4: pin 1 LED
+anode, pin 2 LED cathode, pin 4 collector, pin 3 emitter) through a series
+resistor. A 4N35 is a DIP-6 with a different pinout (pin 5 collector, pin 4
+emitter, pin 3 not connected); see electronics/shutter_trigger.md. Logical "on" means the isolated contact is closed (shutter release
 asserted). With active_low=True the GPIO sinks the LED current instead.
 
 Safety: the pin is initialised in the released state, and close() always
 releases it, so the Canon New F-1 is not left stuck in Bulb.
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations

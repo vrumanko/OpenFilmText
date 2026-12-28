@@ -1,14 +1,9 @@
-### Footprint positions - created on 2026-12-26T08:38:33+0100 ###
-### Printed by KiCad version 9.0.2+dfsg-1
-## Unit = inches, Angle = deg.
-## Side : All
-# Ref     Val                      Package                                                             PosX       PosY       Rot  Side
-D1        LED_(optional)           LED_D3.0mm                                                        5.4331    -4.1654    0.0000  top
-J1        RPi_GPIO_in              PinHeader_1x02_P2.54mm_Vertical                                   4.7638    -4.3622   90.0000  top
-J2        2.5_mm_jack_(SJ1-2503A)  Jack_2.5mm_CUI_SJ1-2503A_Horizontal                               5.4331    -3.1732    0.0000  top
-J3        Screw_terminal_5.08      TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal     4.5748    -3.4646  180.0000  top
-JP1       Polarity_select_2x2      PinHeader_2x02_P2.54mm_Vertical                                   4.8713    -3.4724    0.0000  top
-R1        330R                     R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                  4.5472    -4.3551   90.0000  top
-R2        1k_(optional)            R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                  5.2953    -4.3543   90.0000  top
-U1        PC817_/_LTV-817          DIP-4_W7.62mm                                                     4.8713    -4.0394   90.0000  top
-## End
+Ref,Val,Package,PosX,PosY,Rot,Side
+"D1","LED (optional)","LED_D3.0mm",138.000000,-105.800000,0.000000,top
+"J1","RPi GPIO in","PinHeader_1x02_P2.54mm_Vertical",121.000000,-110.800000,90.000000,top
+"J2","2.5 mm jack (SJ1-2503A)","Jack_2.5mm_CUI_SJ1-2503A_Horizontal",138.000000,-80.600000,0.000000,top
+"J3","Screw terminal 5.08","TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",116.200000,-88.000000,180.000000,top
+"JP1","Polarity select 2x2","PinHeader_2x02_P2.54mm_Vertical",123.730000,-88.200000,0.000000,top
+"R1","330R","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",115.500000,-110.620000,90.000000,top
+"R2","1k (optional)","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",134.500000,-110.600000,90.000000,top
+"U1","PC817 / LTV-817","DIP-4_W7.62mm",123.730000,-102.600000,90.000000,top

@@ -2,7 +2,7 @@
 """Tests for software/verify_scan.py.
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@ smallest resolved line-pair group and the smallest legible text size are
 read from the developed negative with a loupe or scanner.
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations

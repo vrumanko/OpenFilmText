@@ -92,7 +92,7 @@ Full calculations and test methodology: [docs/optical_setup.md](docs/optical_set
 
 ## Design drawings & PCB
 
-All 11 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric OpenSCAD models exported ready to slice, grounded at `Z = 0` (`print_orientation = true` by default), and checked geometrically against their sources in CI. They include the 2-piece telescoping light shroud from the display to the lens, which ends in either the 52 mm filter-ring adapter or the barrel-clamp adapter. The KiCad 9 trigger PCB ([`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md)) ships with ERC/DRC-clean Gerbers and drill files.
+All 11 printable parts ([`hardware/cad/stl/`](hardware/cad/stl/)) are parametric OpenSCAD models exported ready to slice, grounded at `Z = 0` (`print_orientation = true` by default), and checked in CI geometrically against their sources and for assembly interference and fastener fit. They include the 2-piece telescoping light shroud from the display to the lens, which ends in either the 52 mm filter-ring adapter or the barrel-clamp adapter. The KiCad 9 trigger PCB ([`electronics/kicad/openfilmtext_trigger/`](electronics/kicad/openfilmtext_trigger/README.md)) ships with ERC/DRC-clean Gerbers and drill files.
 
 | Optical bench (700 mm 2020 rails) | Waveshare 5.5″ AMOLED carrier plate |
 |---|---|
@@ -119,23 +119,29 @@ pip install -r software/requirements.txt
 ```
 
 ```bash
-# 1. Build a complete 36-frame archival roll (index cover frame + SHA-256 manifest)
-python3 software/archive_pipeline.py my_document.txt --output output/roll01 --font-size 12
+# 0. A short sample document (any UTF-8 .txt/.md file or directory of them works)
+printf 'OpenFilmText quickstart\n\nThe quick brown fox jumps over the lazy dog. 0123456789\n' > my_document.txt
+
+# 1. Build an archival roll: index cover frame + content frames (frame_NNNN.png + .txt) and a SHA-256 manifest
+python3 software/archive_pipeline.py my_document.txt --out-dir output/archive --font-size 12
+#    -> output/archive/roll_01/manifest.json
 
 #    Or render frames directly (add --color green for green-channel B&W tests)
 python3 software/renderer/render_frame.py my_document.txt \
     --output output/frames --font-size 12 --checksum
 
-# 2. Generate focus/resolution calibration chart and an exposure-bracketing test roll
+# 2. Focus/resolution calibration chart and an exposure-bracketing test roll
 python3 software/calibration/generate_test_chart.py --output output/calibration_chart.png
 python3 software/calibration/exposure_bracket.py --output output/bracket_roll
 
-# 3. Run the exposure sequencer (default: dry-run in dark-shroud Bulb mode; supports --resume)
+# 3. Run the exposure sequencer on the roll (dry-run backend; checkpoint in --state-file, continue with --resume)
 python3 software/sequencer/sequencer.py \
-    --manifest output/roll01/manifest.json --state-file output/roll01/state.json --dry-run
+    --manifest output/archive/roll_01/manifest.json --state-file output/archive/roll_01/state.json --dry-run
 
-# 4. Verify digitized negative scans against the roll manifest (auto-inverts negatives; optional OCR)
-python3 software/verify_scan.py --manifest output/roll01/manifest.json --scans-dir output/scans
+# 4. Verify one frame against the manifest (auto-inverts scanned negatives). OCR needs Tesseract; here the
+#    rendered PNG and its text file stand in for a scan and its OCR result
+python3 software/verify_scan.py output/archive/roll_01/frame_0002.png \
+    --manifest output/archive/roll_01/manifest.json --frame 2 --ocr-text output/archive/roll_01/frame_0002.txt
 ```
 
 All CLI scripts support `--help`. See [software/README.md](software/README.md) for Raspberry Pi HDMI/GPIO flags, font selection ([software/fonts/README.md](software/fonts/README.md)), and test suite instructions (`pytest software/tests`).
@@ -166,7 +172,7 @@ All CLI scripts support `--help`. See [software/README.md](software/README.md) f
 > **Electrical safety:** Never connect controller GPIO directly to a camera's remote terminal. Always measure open-circuit voltage and polarity with a multimeter first and wire through galvanic isolation — see [electronics/camera_pinouts.md](electronics/camera_pinouts.md).
 
 **Dual license:**
-- **Software** (`software/`): [MIT License](LICENSE-SOFTWARE), Copyright (c) 2026 Vladimir Rumanko.
-- **Hardware & documentation** (`hardware/`, `electronics/`, `docs/`, and this README): [CERN-OHL-S-2.0](LICENSE-HARDWARE) ([official text](https://ohwr.org/cern_ohl_s_v2.txt)), Copyright (c) 2026 Vladimir Rumanko. Code snippets in documentation may be reused under MIT.
+- **Software** (`software/`): [MIT License](LICENSE-SOFTWARE), Copyright (c) 2026 Vladimir Rumanko / BLUEGEM.
+- **Hardware & documentation** (`hardware/`, `electronics/`, `docs/`, and this README): [CERN-OHL-S-2.0](LICENSE-HARDWARE) ([official text](https://ohwr.org/cern_ohl_s_v2.txt)), Copyright (c) 2026 Vladimir Rumanko / BLUEGEM. Code snippets in documentation may be reused under MIT.
 
 **Contributing:** Optical test reports, camera compatibility notes, CAD refinements, and software improvements are welcome. Open an issue before large changes, keep documentation in English with explicit units (`mm`, `ms`) and measured-vs-estimated labels, record film stock / developer / lens / aperture for test results, and run `pytest software/tests` before opening a PR.

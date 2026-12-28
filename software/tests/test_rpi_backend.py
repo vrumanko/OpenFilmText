@@ -5,7 +5,7 @@ Runs on a normal Linux box: the framebuffer is a temporary file and GPIO is
 a gpiozero MockFactory (or an injected stub if gpiozero is missing).
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations

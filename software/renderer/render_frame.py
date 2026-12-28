@@ -33,7 +33,7 @@ character is split across the physical gap between two OLED modules.
 Tiles are filled in reading order: left to right, top to bottom.
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations
