@@ -19,8 +19,12 @@ Python 3.9 or newer is recommended.
 | Path | Purpose |
 |---|---|
 | `renderer/render_frame.py` | Paginates a UTF-8 text file into film-frame PNGs for the display |
-| `sequencer/sequencer.py` | Exposure state machine with dry-run backend and JSON run log |
+| `archive_pipeline.py` | End-to-end archive: files → per-roll frames, cover index, `manifest.json`, per-frame text files |
+| `sequencer/sequencer.py` | Exposure state machine (dry-run and Raspberry Pi backends), checkpoint/resume, JSON run log |
+| `verify_scan.py` | OCR verification of a scanned negative against the frame text and manifest |
 | `calibration/generate_test_chart.py` | Focus / resolution calibration chart |
+| `calibration/exposure_bracket.py` | First test roll: exposure / colour / font-size bracket with loupe sheet |
+| `tests/` | `pytest` suite, including regression tests for every fixed bug |
 | `requirements.txt` | Python dependencies |
 | `requirements-rpi.txt` | Raspberry Pi backend dependencies (gpiozero, lgpio) |
 | `sequencer/rpi_display.py` | 1:1 HDMI output (fbdev or pygame) |
@@ -75,7 +79,7 @@ The renderer prints the preset, colour, font used, tile capacities and the numbe
 
 ### Showing frames on the Waveshare 5.5" HDMI AMOLED (Raspberry Pi)
 
-- The panel's EDID reports **portrait 1080 × 1920** by default. Configure Raspberry Pi OS to output **landscape 1920 × 1080** (rotate the output by 90°/270° in the screen configuration, or with the rotation option appropriate for your OS release) and check the result.
+- The panel's EDID reports **portrait 1080 × 1920**. On the legacy firmware stack, rotate the output to landscape 1920 × 1080; on Raspberry Pi OS Bookworm (KMS), the framebuffer stays 1080 × 1920 and the sequencer's fbdev driver rotates each 1920 × 1080 frame by 90° itself (`--fb-rotate auto`, lossless). See [sequencer/rpi_config_waveshare16103.txt](sequencer/rpi_config_waveshare16103.txt).
 - Display the PNG **fullscreen at 1:1** with scaling disabled, so one image pixel equals one panel pixel. Any scaling or "fit to screen" option will blur the text.
 - Disable screen blanking / power saving during a run.
 - HDMI is driver-free on the Raspberry Pi; power the panel with 5 V via Micro-USB.
@@ -121,14 +125,17 @@ IDLE -> LOAD_FRAME -> DISPLAY -> SETTLE -> EXPOSE -> ADVANCE -> (next frame or C
 
 ### Common options
 
-- Default backend is `dry-run` (`DryRunBackend`), which performs no hardware access. `--backend gpio` and `--backend serial` select documented stubs (`GpioBackend`, `SerialBackend`) that currently exit with an error explaining the planned implementation.
+- Default backend is `dry-run` (`DryRunBackend`), which performs no hardware access. `--backend rpi` (alias `--backend gpio`) drives the real panel and optocoupler (see [Raspberry Pi backend](#raspberry-pi-backend)). `--backend serial` is a documented stub (`SerialBackend`) that exits with code 4.
 - Backend interface: `display(index, image)`, `display_black()`, `shutter(pulse_ms, hold)`, `shutter_open()`, `shutter_close()`, `advance()`. `DryRunBackend` logs every phase.
 - Without `--frames-dir`, use `--count N` to simulate N frames.
-- End-of-roll protection: if frames + `--leader-frames` exceed `--max-frames` (default 36), the sequencer refuses to start (exit code 3).
+- `--leader-frames N` fires the shutter N times with the display black before frame 1, so the motor drive winds past the fogged leader.
+- End-of-roll protection counts **shutter releases**: leader frames, exposed frames, and frames that were released but not completed before an abort (they are re-shot on resume). If the total would exceed `--max-frames` (default 36), the sequencer refuses to start (exit code 3).
+- All frame files are opened and their size checked against the display **before** the shutter is touched (exit code 2 on a bad or missing frame).
 - `--bulb` (shutter-timed only) holds the shutter contact closed for `--exposure-ms` instead of pulsing it. Combining it with dark-shroud is rejected (exit code 2).
 - `--advance-last` advances after the final frame as well.
-- By default dry runs do not sleep; set `--time-scale 1.0` for real-time waits.
-- `--log` writes a JSON run log with timestamps (UTC), mode, states, settings and counters. If a run is aborted while the shutter is held open, the sequencer blanks the display and closes the shutter.
+- `--time-scale` defaults to **1.0 (real time) on `--backend rpi/gpio`** and to 0 (no waiting) on `dry-run`. `--time-scale 0` is refused on hardware because every frame would be exposed for 0 ms.
+- `--log` writes a JSON run log with timestamps (UTC), mode, states, settings and counters. If a run is aborted (Ctrl+C, SIGTERM, or SIGHUP from a dropped SSH session) or fails, the sequencer first releases the shutter contact, then blanks the display; further signals during this cleanup are ignored.
+- `--quiet` suppresses all state and backend output.
 
 Exit codes: 0 success, 1 runtime error, 2 invalid arguments/input, 3 roll capacity exceeded, 4 backend not implemented.
 
@@ -158,10 +165,10 @@ Write outputs to `output/` (ignored by git).
 
 ### Setup
 
-1. Configure the panel for landscape 1920 × 1080. Ready-to-use settings for legacy config.txt and for Raspberry Pi OS Bookworm KMS are in [sequencer/rpi_config_waveshare16103.txt](sequencer/rpi_config_waveshare16103.txt). After reboot check:
+1. Configure the panel. Ready-to-use settings for legacy config.txt and for Raspberry Pi OS Bookworm KMS are in [sequencer/rpi_config_waveshare16103.txt](sequencer/rpi_config_waveshare16103.txt). After reboot check:
 
 ```bash
-cat /sys/class/graphics/fb0/virtual_size      # expect 1920,1080
+cat /sys/class/graphics/fb0/virtual_size      # 1920,1080 (legacy) or 1080,1920 (Bookworm KMS: rotated in software)
 cat /sys/class/graphics/fb0/bits_per_pixel    # 32 or 16
 ```
 
@@ -174,22 +181,22 @@ pip install -r software/requirements-rpi.txt
 # pip install pygame
 ```
 
-3. Wire the optocoupler as described in [../electronics/shutter_trigger.md](../electronics/shutter_trigger.md): physical pin 11 (BCM 17) → 330 Ω → PC817/4N35 pin 1, pin 9 (GND) → pin 2. Verify remote-socket polarity with a multimeter before connecting the Canon AE Motor Drive FN.
+3. Wire the optocoupler as described in [../electronics/shutter_trigger.md](../electronics/shutter_trigger.md): physical pin 11 (BCM 17) → 330 Ω → PC817 pin 1 (anode), pin 9 (GND) → PC817 pin 2 (cathode). Verify remote-socket polarity with a multimeter before connecting the Canon AE Motor Drive FN.
 
 ### Usage
 
 ```bash
 # Dark-shroud (default): Bulb, display-timed exposure. Direct framebuffer output.
 python3 software/sequencer/sequencer.py --backend rpi --frames-dir output/frames \
-    --mode dark-shroud --time-scale 1.0 --log output/run_rpi.json
+    --mode dark-shroud --leader-frames 2 --log output/run_rpi.json
 
 # Same hardware through the documented gpio alias, fullscreen pygame instead of fbdev
 python3 software/sequencer/sequencer.py --backend gpio --display-driver pygame \
-    --frames-dir output/frames --mode shutter-timed --time-scale 1.0
+    --frames-dir output/frames --mode shutter-timed
 
 # Different GPIO, or an optocoupler LED that is asserted by a low level
 python3 software/sequencer/sequencer.py --backend rpi --gpio-pin 17 --gpio-active-low \
-    --fb-device /dev/fb0 --frames-dir output/frames --time-scale 1.0
+    --fb-device /dev/fb0 --frames-dir output/frames
 ```
 
 | Option | Default | Meaning |
@@ -198,12 +205,14 @@ python3 software/sequencer/sequencer.py --backend rpi --gpio-pin 17 --gpio-activ
 | --gpio-active-low | off | assert the LED by driving the pin low |
 | --display-driver | fbdev | fbdev writes /dev/fb0 directly; pygame opens a fullscreen SDL2 window |
 | --fb-device | /dev/fb0 | framebuffer device used by fbdev |
+| --fb-rotate | auto | fbdev: rotate frames clockwise by 0/90/180/270; auto = 90 on a portrait (1080 × 1920) framebuffer |
+| --time-scale | 1.0 on rpi/gpio | factor for every wait; 0 is refused on hardware |
 
-The fbdev driver reads resolution and bit depth from /sys/class/graphics/fb0, supports 32-bit BGRA/XRGB and 16-bit RGB565, hides the console cursor and blanking, and restores them on exit. Images must be exactly the framebuffer size; they are never scaled. display_black() writes true #000000.
+The fbdev driver reads resolution and bit depth from /sys/class/graphics/fb0, supports 32-bit BGRA/XRGB and 16-bit RGB565, hides the console cursor and blanking, and restores them on exit. Images must match the framebuffer exactly (after the optional quarter-turn rotation); they are never scaled. display_black() writes true #000000. If text appears upside down on the panel with `--fb-rotate auto`, use `--fb-rotate 270`.
 
-On real hardware use --time-scale 1.0 so mirror-settle, exposure and advance waits are real time. The default 0 skips those waits (useful for dry runs) but the shutter pulse itself is always real time.
+Waits are real time on hardware by default. Before the first real roll, do one full run without film and check the contact closure time (e.g. with the run log or a multimeter on the remote socket).
 
-If the run is aborted with Ctrl+C (SIGINT) or SIGTERM, the sequencer blanks the OLED and releases the shutter contact so the camera is not left in Bulb. The same cleanup runs on errors and normal exit.
+If the run is aborted with Ctrl+C (SIGINT), SIGTERM or SIGHUP (dropped SSH session), the sequencer releases the shutter contact and then blanks the OLED, so the camera is not left in Bulb. The same cleanup runs on errors and normal exit. Running the sequencer inside `tmux` or `screen` keeps a roll going when SSH drops.
 
 Access to /dev/fb0 and GPIO usually requires the video and gpio groups (sudo usermod -aG video,gpio $USER, then log in again).
 
@@ -214,13 +223,13 @@ Generate a first test roll with per-frame exposure times, white and green target
 ```bash
 python3 software/calibration/exposure_bracket.py --output output/bracket \
     --film-stock "Adox CMS 20 II" --aperture "f/5.6" --frames 36 \
-    --ev-step 1/2 --colors white,green --font-sizes 8,10,12
+    --ev-step 1/2 --exposure-min 0.25 --exposure-max 4 --colors white,green --font-sizes 10,12
 
 python3 software/sequencer/sequencer.py --manifest output/bracket/manifest.json \
     --backend dry-run --state-file output/bracket/sequencer_state.json --log output/bracket/run.json
 ```
 
-`manifest.json` stores each frame's `exposure_s`. `bracket_sheet.md` and `bracket_sheet.csv` are for loupe notes after development.
+The defaults fill exactly 36 frames: 2 colours × 2 font sizes × 9 exposures (0.25–4 s in 1/2 EV steps), with the same exposure ladder for every colour and font size. If the requested combinations do not fit `--frames`, the ladder is thinned evenly, a warning states the real EV steps, and the sheet and `manifest.json` (`ev_steps_actual`) record them. `manifest.json` stores each frame's `exposure_s`. `bracket_sheet.md` and `bracket_sheet.csv` are for loupe notes after development.
 
 ## Archival pipeline
 
@@ -228,7 +237,7 @@ python3 software/sequencer/sequencer.py --manifest output/bracket/manifest.json 
 python3 software/archive_pipeline.py notes.txt chapter.md --title "Archive" \
     --out-dir output/archive --frames-per-roll 36 --color white --exposure-s 1.0 --font-size 12
 
-# Shoot roll 1 (dry run here; use --backend rpi on the Raspberry Pi)
+# Shoot roll 1 (dry run here; on the Raspberry Pi use --backend rpi, which waits in real time)
 python3 software/archive_pipeline.py notes.txt --out-dir output/archive --run-sequencer --backend dry-run --roll 1
 
 # After loading a fresh roll of film
@@ -238,7 +247,11 @@ python3 software/archive_pipeline.py notes.txt --out-dir output/archive --run-se
 python3 software/archive_pipeline.py notes.txt --out-dir output/archive --run-sequencer --backend dry-run --resume
 ```
 
-Frame 01 of every roll is a cover / roll index. Content frames start at frame 02 and carry `ROLL rr/tt | FR ff/nn | filename` plus a footer `SHA256:` prefix. Each `roll_XX/manifest.json` stores the full SHA-256 of that frame's UTF-8 text. `archive_index.json` lists the rolls.
+Frame 01 of every roll is a cover / roll index (files with the same name are shown with their folder; very long lists switch to columns and end with "+N more"). Content frames start at frame 02 and carry `ROLL rr/tt | FR ff/nn | filename` plus a footer `SHA256:` prefix. Each `roll_XX/manifest.json` stores the SHA-256 of every PNG (`sha256`, checked by the sequencer before shooting) and of the frame's exact UTF-8 text (`text_sha256`); the text itself is written as `frame_NNNN.txt` for `verify_scan.py`. `archive_index.json` lists the rolls. `--frames-per-roll` is passed to the sequencer as `--max-frames`.
+
+Leading indentation, runs of spaces and whitespace-only lines are kept exactly. Characters the font cannot draw (for example CJK or emoji with DejaVu Sans Mono) and control characters stop the render with exit code 2 and a list of the code points, instead of becoming identical "missing glyph" boxes on film.
+
+Re-rendering the same files with the same settings into the same `--out-dir` is allowed (that is how `--resume` works). A different archive or different settings in a used `--out-dir` is refused unless `--overwrite` is given, which deletes the old `roll_*` folders (including their sequencer state) first.
 
 ## Manifest, checkpoints and resume
 
@@ -250,7 +263,7 @@ python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manife
     --backend dry-run --state-file output/archive/roll_01/sequencer_state.json --resume
 ```
 
-`--exposure-s` sets the fallback exposure in seconds when a manifest frame has no `exposure_s`. After every completed frame the checkpoint is replaced atomically. `--resume` skips indices already listed in `completed_frames`.
+`--exposure-s` sets the fallback exposure in seconds when a manifest frame has no `exposure_s`. The checkpoint is written atomically at the start of the run, before every shutter release and right after every frame closes (before the advance wait). It stores a **content fingerprint** of the frames (order, content hashes, exposures, mode; the cover's render timestamp is ignored). `--resume` refuses a checkpoint whose fingerprint differs, so a different text can never be reported as "already shot". Starting without `--resume` while the checkpoint exists is refused; use `--new-state` to discard it deliberately.
 
 ## Fonts
 
@@ -258,9 +271,9 @@ See [fonts/README.md](fonts/README.md). If `--font` is omitted, a monospaced fon
 
 ## Scan verification
 
-`software/verify_scan.py` checks a scanned or photographed 35 mm B&W negative, or a rendered PNG, against the expected frame text and/or a roll `manifest.json`.
+`software/verify_scan.py` checks a scanned or photographed 35 mm B&W negative, or a rendered PNG, against the exact frame text: `--expected-text`, or by default the `frame_NNNN.txt` that the pipeline lists in `manifest.json` (`text_file`).
 
-A rendered frame is bright text on black. A B&W negative of the OLED is dark text on a bright base. `--invert auto` (default) turns both into black text on white for OCR. Use `--invert always` or `--invert never` to force the choice. Optional `--crop x,y,w,h`, `--rotate 0|90|180|270`, `--threshold`, and `--save-preprocessed <path>` are available.
+A rendered frame is bright text on black. A B&W negative of the OLED is dark text on a bright base. `--invert auto` (default) turns both into black text on white for OCR; it decides from the central 60 % of the image. If a dark film holder or rebate still dominates, cut it away with `--crop x,y,w,h` or force the choice with `--invert never` (negative) / `--invert always` (rendered PNG or positive). Optional `--rotate 0|90|180|270`, `--threshold`, and `--save-preprocessed <path>` are available. 16-bit grayscale scans (TIFF/PNG) are scaled to 8 bit, not clipped.
 
 OCR uses Tesseract when it is installed:
 
@@ -271,19 +284,26 @@ sudo apt install tesseract-ocr
 If Tesseract is not installed, pass text that was extracted elsewhere with `--ocr-text`.
 
 ```bash
-# Verify a negative scan against the roll manifest and the exact frame text
+# Verify a negative scan of roll 1, frame 2 (expected text comes from the manifest)
 python3 software/verify_scan.py scan_negative.png \
     --manifest output/archive/roll_01/manifest.json --frame 2 \
-    --expected-text output/frame_0002.txt \
     --invert auto --save-preprocessed output/scan_clean.png \
     --report-json output/verify.json --report-md output/verify.md
 
-# Manifest only: header ROLL/FR and footer SHA256 prefix
+# Same check with text that was OCR'd elsewhere
 python3 software/verify_scan.py scan_negative.png \
     --manifest output/archive/roll_01/manifest.json --frame 2 \
     --ocr-text output/scan_ocr.txt
 ```
 
-The content-frame header looks like `ROLL 01/02 | FR 02/36 | filename`. The footer looks like `SHA256: <first 16 hex>`. The manifest stores the full 64-hex SHA-256 of the exact UTF-8 frame text in `sha256` / `text_sha256`.
+The content-frame header looks like `ROLL 01/02 | FR 02/36 | filename`. The footer looks like `SHA256: <first 16 hex>`; the manifest stores the full 64-hex SHA-256 of the exact UTF-8 frame text in `text_sha256`. Only the last `SHA256:` line is taken as the footer, so body text containing a similar line is not mistaken for it. Common OCR confusions in the footer (`O`/`0`, `l`/`1`, `S`/`5`) are corrected, and one remaining wrong digit is tolerated; an unreadable footer is reported as such, not as a mismatch.
 
-`--expected-text` is the exact UTF-8 text laid out on that frame (the pipeline hashes this text; it does not write it as a separate file). CER and WER are computed when `--expected-text` is given. Header and footer lines are ignored for those text metrics. The command exits 0 when CER is within `--max-cer` (default 0.02) and the checksum matches when a checksum is present. It exits 1 on verification failure, 2 on bad input, and 3 when Tesseract is missing and `--ocr-text` was not given.
+CER, WER and line accuracy compare the OCR body (header and footer removed) with the expected text. Result and exit code:
+
+| Result | Exit | Meaning |
+|---|---|---|
+| `PASS` | 0 | body compared, CER within `--max-cer` (default 0.02), no checksum or header mismatch |
+| `FAIL` | 1 | CER too high, checksum/header mismatch, or no text read at all |
+| `NOT VERIFIED` | 1 | header/footer checked, but there was no expected text to compare the body with |
+| — | 2 | bad input |
+| — | 3 | Tesseract missing and `--ocr-text` not given |

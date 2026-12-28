@@ -40,7 +40,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -129,16 +131,23 @@ def discover_mono_fonts() -> list[str]:
     return found
 
 
+_FONT_WARNED: set[str] = set()
+
+
 def load_font(path: str | None, size: int):
     """Load a TTF font; fall back to a discovered monospace font or Pillow's default.
 
+    Shared by the renderer, the archive pipeline, the exposure bracket and the
+    calibration chart, so every tool uses the same font search order.
     Returns (font, description).
     """
+    size = max(1, int(size))
     candidates: list[str] = []
     if path:
         if Path(path).is_file():
             candidates.append(path)
-        else:
+        elif path not in _FONT_WARNED:
+            _FONT_WARNED.add(path)
             print(f"warning: font '{path}' not found; falling back to a system monospace font",
                   file=sys.stderr)
     candidates.extend(discover_mono_fonts())
@@ -151,8 +160,60 @@ def load_font(path: str | None, size: int):
         font = ImageFont.load_default(size=size)  # Pillow >= 10.1
     except TypeError:  # older Pillow
         font = ImageFont.load_default()
-    print("warning: no TrueType monospace font found; using Pillow default font", file=sys.stderr)
+    if "<default>" not in _FONT_WARNED:
+        _FONT_WARNED.add("<default>")
+        print("warning: no TrueType monospace font found; using Pillow default font", file=sys.stderr)
     return font, "Pillow default"
+
+
+# Characters allowed in input text although they have no glyph of their own.
+_LAYOUT_CONTROLS = {"\n", "\r", "\t"}
+# A code point no text font maps; it renders as the font's .notdef glyph.
+_NOTDEF_PROBE = "\U0010FFFD"
+
+
+def _glyph_key(font, ch: str):
+    try:
+        mask = font.getmask(ch)
+    except Exception:  # pragma: no cover - font without this API
+        return None
+    return mask.size, bytes(mask)
+
+
+def find_unsupported_chars(text: str, font) -> list[str]:
+    """Return the characters of the text that cannot be rendered faithfully.
+
+    These are control/format/private/unassigned code points (other than
+    newline, carriage return and tab) and characters the font has no glyph
+    for, which would all render as the same "missing glyph" box. Archiving
+    such text would silently and permanently lose information.
+    """
+    notdef = _glyph_key(font, _NOTDEF_PROBE)
+    bad: set[str] = set()
+    for ch in set(text):
+        if ch in _LAYOUT_CONTROLS:
+            continue
+        cat = unicodedata.category(ch)
+        if cat in ("Cc", "Cf", "Cs", "Co", "Cn"):
+            bad.add(ch)
+            continue
+        if ch == " " or cat == "Zs":
+            continue
+        if notdef is not None and _glyph_key(font, ch) == notdef:
+            bad.add(ch)
+    return sorted(bad)
+
+
+def describe_chars(chars: list[str], limit: int = 20) -> str:
+    """Human-readable list such as: U+4E2D CJK UNIFIED IDEOGRAPH-4E2D ('X')."""
+    parts = []
+    for ch in chars[:limit]:
+        name = unicodedata.name(ch, "control or unnamed character")
+        shown = repr(ch) if unicodedata.category(ch).startswith("C") else f"'{ch}'"
+        parts.append(f"U+{ord(ch):04X} {name} ({shown})")
+    if len(chars) > limit:
+        parts.append(f"... and {len(chars) - limit} more")
+    return "; ".join(parts)
 
 
 def text_width(font, s: str) -> float:
@@ -188,7 +249,11 @@ class TileArea:
 
 
 def wrap_paragraph(para: str, width: int, mode: str) -> list[str]:
-    """Wrap a single paragraph (no newlines, tabs already expanded)."""
+    """Wrap a single paragraph (no newlines, tabs already expanded).
+
+    Word wrap keeps leading indentation, runs of spaces and whitespace-only
+    lines exactly; only the single space at a line break is dropped.
+    """
     if para == "":
         return [""]
     if mode == "none":
@@ -196,19 +261,22 @@ def wrap_paragraph(para: str, width: int, mode: str) -> list[str]:
     if mode == "char":
         return [para[i:i + width] for i in range(0, len(para), width)]
     lines: list[str] = []
-    current = ""
+    current: str | None = None  # None = nothing placed on this line yet
     for word in para.split(" "):
-        candidate = word if current == "" else current + " " + word
+        candidate = word if current is None else current + " " + word
         if len(candidate) <= width:
             current = candidate
             continue
-        if current:
+        if current is not None and current.strip():
             lines.append(current)
+        else:
+            # Only indentation so far: keep it attached to the word.
+            word = candidate
         while len(word) > width:  # hard-break very long words
             lines.append(word[:width])
             word = word[width:]
         current = word
-    lines.append(current)
+    lines.append(current if current is not None else "")
     return lines
 
 
@@ -242,6 +310,7 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
     p_idx = 0
     pending: list[str] = []  # wrapped lines of current paragraph not yet placed
     pending_para: str | None = None
+    pending_cols: int | None = None  # tile width the pending lines were wrapped for
 
     while True:
         page: list[list[str]] = []
@@ -249,7 +318,7 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
         for tile in tiles:
             tile_lines: list[str] = []
             # Re-wrap the remainder of a paragraph if this tile has a different width.
-            if pending and pending_para is not None:
+            if pending and pending_para is not None and pending_cols != tile.cols:
                 if wrap == "word":
                     rest = " ".join(pending)
                 elif wrap == "char":
@@ -257,6 +326,7 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
                 else:
                     rest = pending[0]
                 pending = wrap_paragraph(rest, tile.cols, wrap)
+                pending_cols = tile.cols
             while len(tile_lines) < tile.rows:
                 if not pending:
                     if p_idx >= len(paragraphs):
@@ -264,6 +334,7 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
                         break
                     pending_para = paragraphs[p_idx]
                     pending = wrap_paragraph(pending_para, tile.cols, wrap)
+                    pending_cols = tile.cols
                     p_idx += 1
                     continue
                 tile_lines.append(pending.pop(0))
@@ -272,6 +343,10 @@ def paginate(text: str, tiles: list[TileArea], wrap: str, tab_size: int) -> list
                 break
         while len(page) < len(tiles):
             page.append([])
+        if done and pages and not any(page):
+            # The text ended exactly at the end of the previous page:
+            # do not emit an extra blank frame.
+            break
         pages.append(page)
         if done:
             break
@@ -441,14 +516,17 @@ def main(argv=None) -> int:
         if getattr(args, name) < 1:
             print(f"error: --{name.replace('_', '-')} must be >= 1", file=sys.stderr)
             return 2
-    if args.margin < 0 or args.line_spacing <= 0:
-        print("error: --margin must be >= 0 and --line-spacing > 0", file=sys.stderr)
+    if args.margin < 0 or not math.isfinite(args.line_spacing) or args.line_spacing <= 0:
+        print("error: --margin must be >= 0 and --line-spacing a finite number > 0", file=sys.stderr)
+        return 2
+    if args.tab_size < 1 or args.max_frames < 0:
+        print("error: --tab-size must be >= 1 and --max-frames >= 0", file=sys.stderr)
         return 2
 
     src = Path(args.input)
     try:
-        text = src.read_text(encoding="utf-8")
-    except FileNotFoundError:
+        text = src.read_text(encoding="utf-8-sig")
+    except (FileNotFoundError, IsADirectoryError):
         print(f"error: input file not found: {src}", file=sys.stderr)
         return 2
     except UnicodeDecodeError as exc:
@@ -457,6 +535,12 @@ def main(argv=None) -> int:
 
     doc_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
     font, font_name = load_font(args.font, args.font_size)
+    bad = find_unsupported_chars(text + args.title, font)
+    if bad:
+        print(f"error: {len(bad)} character(s) cannot be rendered faithfully with font {font_name} "
+              f"and would be lost on film: {describe_chars(bad)}. Choose a font that covers them "
+              "with --font, or remove/transliterate them.", file=sys.stderr)
+        return 2
     _, line_h = cell_metrics(font, args.line_spacing)
     char_w, _ = cell_metrics(font, args.line_spacing)
 
@@ -475,7 +559,11 @@ def main(argv=None) -> int:
         pages = pages[:args.max_frames]
 
     out = Path(args.output)
-    out.mkdir(parents=True, exist_ok=True)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"error: cannot create output directory {out}: {exc}", file=sys.stderr)
+        return 2
     total = len(pages)
     capacity = sum(t.cols * t.rows for t in tiles)
     chars_total = 0

@@ -32,39 +32,21 @@ import sys
 from pathlib import Path
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
 except ImportError:  # pragma: no cover
     sys.exit("Pillow is required: pip install -r software/requirements.txt")
 
-FALLBACK_FONTS = [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-    "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-    "/Library/Fonts/DejaVuSansMono.ttf",
-    "/System/Library/Fonts/Menlo.ttc",
-    "C:\\Windows\\Fonts\\consola.ttf",
-    "DejaVuSansMono.ttf",
-]
+RENDERER = Path(__file__).resolve().parent.parent / "renderer"
+if str(RENDERER) not in sys.path:
+    sys.path.insert(0, str(RENDERER))
 
-
-_FONT_WARNED = False
+import render_frame  # noqa: E402
 
 
 def load_font(path: str | None, size: int):
-    global _FONT_WARNED
-    candidates = ([path] if path and Path(path).is_file() else []) + FALLBACK_FONTS
-    if path and not Path(path).is_file() and not _FONT_WARNED:
-        print(f"warning: font '{path}' not found; using fallback", file=sys.stderr)
-        _FONT_WARNED = True
-    for cand in candidates:
-        try:
-            return ImageFont.truetype(cand, max(1, size))
-        except (OSError, ValueError):
-            continue
-    try:
-        return ImageFont.load_default(size=max(1, size))
-    except TypeError:
-        return ImageFont.load_default()
+    """Same font search order as the renderer and pipeline, so the legibility
+    ladder on the chart is drawn in the face that will be archived."""
+    return render_frame.load_font(path, max(1, size))[0]
 
 
 def draw_crosshair(d, cx, cy, size, color, width=1):

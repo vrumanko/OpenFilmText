@@ -56,8 +56,8 @@ class BracketTests(unittest.TestCase):
                 self.assertEqual(digest, item["sha256"])
             self.assertEqual(colors, {"white", "green"})
             exposures = [item["exposure_s"] for item in manifest["frames"]]
-            self.assertAlmostEqual(min(exposures), 0.125, places=3)
-            self.assertAlmostEqual(max(exposures), 8.0, places=3)
+            self.assertAlmostEqual(min(exposures), 0.25, places=3)
+            self.assertAlmostEqual(max(exposures), 4.0, places=3)
             self.assertTrue((out / "bracket_sheet.md").is_file())
             self.assertTrue((out / "bracket_sheet.csv").is_file())
 
@@ -102,7 +102,11 @@ class PipelineTests(unittest.TestCase):
                 self.assertLessEqual(len(manifest["frames"]), 5)
                 for frame in content:
                     self.assertEqual(len(frame["sha256"]), 64)
-                    self.assertEqual(frame["sha256"], frame["text_sha256"])
+                    self.assertEqual(frame["sha256_of"], "file")
+                    self.assertEqual(frame["sha256"],
+                                     hashlib.sha256((roll_dir / frame["file"]).read_bytes()).hexdigest())
+                    text = (roll_dir / frame["text_file"]).read_bytes()
+                    self.assertEqual(hashlib.sha256(text).hexdigest(), frame["text_sha256"])
                     with Image.open(roll_dir / frame["file"]) as img:
                         self.assertEqual(img.size, (1920, 1080))
                     self.assertEqual(frame["exposure_s"], 0.5)
@@ -160,9 +164,14 @@ class SequencerManifestTests(unittest.TestCase):
             manifest = self._small_manifest(root / "roll")
             state = root / "state.json"
             # Simulate a mid-roll interruption after two completed frames.
+            sys.path.insert(0, str(SEQUENCER.parent))
+            import sequencer
             state.write_text(json.dumps({
+                "state_version": 2,
+                "content_fingerprint": sequencer.manifest_fingerprint(manifest),
                 "completed_frames": [1, 2],
                 "last_completed_index": 2,
+                "shutter_releases": 2,
                 "mode": "dark-shroud",
             }), encoding="utf-8")
             log = root / "resume.json"

@@ -7,7 +7,12 @@ Two drivers:
   (``/dev/fb0``). Resolution and bit depth are read from
   ``/sys/class/graphics/<fb name>/``; 32-bit (BGRA/XRGB8888) and 16-bit
   (RGB565) framebuffers are supported. Images must match the framebuffer
-  resolution exactly, so pixels are shown 1:1 without scaling.
+  resolution exactly, so pixels are shown 1:1 without scaling. On Raspberry
+  Pi OS Bookworm the vc4 KMS framebuffer of the natively portrait Waveshare
+  16103 panel stays 1080x1920 even when the console is rotated
+  (drm_client_rotation() only supports 0/180 degrees), so landscape
+  1920x1080 frames are rotated by 90 degrees in software (rotate="auto",
+  or 90/270 explicitly). Rotation by a multiple of 90 degrees is lossless.
 * ``pygame``: fullscreen SDL2 window (KMSDRM, X11 or Wayland) with hidden
   mouse cursor and 1:1 blit.
 
@@ -51,7 +56,8 @@ class FbdevDisplay:
     def __init__(self, device: str = "/dev/fb0", sysfs_dir: str | None = None,
                  width: int | None = None, height: int | None = None,
                  bpp: int | None = None, stride: int | None = None,
-                 manage_console: bool = True):
+                 manage_console: bool = True, rotate: str | int = "auto",
+                 frame_size: tuple[int, int] | None = None):
         self.device = device
         name = os.path.basename(device)
         self.sysfs = Path(sysfs_dir) if sysfs_dir else Path("/sys/class/graphics") / name
@@ -80,6 +86,9 @@ class FbdevDisplay:
                                  self.width * self.bytes_per_pixel)
         if self.stride < self.width * self.bytes_per_pixel:
             raise DisplayError(f"framebuffer stride {self.stride} is smaller than a pixel row")
+        self.rotate = self._resolve_rotation(rotate, frame_size)
+        self.logical_size = ((self.width, self.height) if self.rotate in (0, 180)
+                             else (self.height, self.width))
 
         try:
             self._fd = os.open(device, os.O_RDWR)
@@ -91,6 +100,24 @@ class FbdevDisplay:
         if manage_console:
             self._hide_console()
         self.display_black()
+
+    def _resolve_rotation(self, rotate, frame_size) -> int:
+        if rotate in (None, "auto"):
+            portrait = self.height > self.width
+            if frame_size is not None:
+                fw, fh = frame_size
+                if (fw, fh) != (self.width, self.height) and (fh, fw) == (self.width, self.height):
+                    return 90
+                return 0
+            # Frames are landscape (1920x1080); a portrait framebuffer needs a quarter turn.
+            return 90 if portrait else 0
+        try:
+            value = int(rotate)
+        except (TypeError, ValueError):
+            value = -1
+        if value not in (0, 90, 180, 270):
+            raise DisplayError(f"invalid rotation {rotate!r}; expected auto, 0, 90, 180 or 270")
+        return value
 
     # -- console cursor / blanking -------------------------------------
     def _tty_write(self, data: bytes) -> None:
@@ -122,12 +149,24 @@ class FbdevDisplay:
             self._console_saved = False
 
     # -- pixel conversion ----------------------------------------------
-    def _encode(self, img: Image.Image) -> bytes:
+    def _oriented(self, img: Image.Image) -> Image.Image:
+        """Check the 1:1 size and apply the clockwise rotation (lossless)."""
         rgb = img.convert("RGB")
-        if rgb.size != (self.width, self.height):
+        if rgb.size != tuple(self.logical_size):
             raise DisplayError(
                 f"image size {rgb.size[0]}x{rgb.size[1]} does not match framebuffer "
-                f"{self.width}x{self.height}; refusing to scale (1:1 output required)")
+                f"{self.width}x{self.height} (rotation {self.rotate}, expects "
+                f"{self.logical_size[0]}x{self.logical_size[1]}); refusing to scale (1:1 output required)")
+        if self.rotate == 90:
+            rgb = rgb.transpose(Image.Transpose.ROTATE_270)  # PIL rotates counter-clockwise
+        elif self.rotate == 180:
+            rgb = rgb.transpose(Image.Transpose.ROTATE_180)
+        elif self.rotate == 270:
+            rgb = rgb.transpose(Image.Transpose.ROTATE_90)
+        return rgb
+
+    def _encode(self, img: Image.Image) -> bytes:
+        rgb = self._oriented(img)
         row_bytes = self.width * self.bytes_per_pixel
         if self.bpp == 32:
             raw = rgb.tobytes("raw", "BGRX")
@@ -189,11 +228,7 @@ try:  # pragma: no cover
     import numpy  # noqa: F401
 except ImportError:  # pragma: no cover
     def _encode_no_numpy(self, img):
-        rgb = img.convert("RGB")
-        if rgb.size != (self.width, self.height):
-            raise DisplayError(
-                f"image size {rgb.size[0]}x{rgb.size[1]} does not match framebuffer "
-                f"{self.width}x{self.height}; refusing to scale (1:1 output required)")
+        rgb = self._oriented(img)
         row_bytes = self.width * self.bytes_per_pixel
         raw = rgb.tobytes("raw", "BGRX") if self.bpp == 32 else _encode_rgb565_python(rgb)
         if self.stride == row_bytes:
@@ -285,6 +320,7 @@ class RPiDisplay:
         self._impl = open_display(driver, fb_device, **kwargs)
         self.width = self._impl.width
         self.height = self._impl.height
+        self.logical_size = tuple(getattr(self._impl, "logical_size", (self.width, self.height)))
 
     def show(self, img) -> None:
         self._impl.show(img)

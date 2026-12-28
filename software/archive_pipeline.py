@@ -4,10 +4,11 @@
 Reads one or more UTF-8 .txt/.md files (or a directory of them), renders
 1920x1080 frames, and splits them across rolls. Frame 01 of every roll is a
 cover / roll index. Content frames carry a roll/frame header and a SHA-256
-footer. Each roll gets manifest.json for sequencer.py --manifest.
+footer. Each roll gets manifest.json for sequencer.py --manifest, plus a
+frame_NNNN.txt with the exact text of every frame for verify_scan.py.
 
 SPDX-License-Identifier: MIT
-Copyright (c) 2026 Vladimir Rumanko
+Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 
 from __future__ import annotations
@@ -16,9 +17,12 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
+import os
+import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath
 
 try:
     from PIL import Image, ImageDraw
@@ -26,17 +30,20 @@ except ImportError:  # pragma: no cover
     sys.exit("Pillow is required: pip install -r software/requirements.txt")
 
 HERE = Path(__file__).resolve().parent
-RENDERER = HERE / "renderer"
-if str(RENDERER) not in sys.path:
-    sys.path.insert(0, str(RENDERER))
+for _sub in ("renderer", "sequencer"):
+    _p = str(HERE / _sub)
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import render_frame as rf  # noqa: E402
+import sequencer as seqmod  # noqa: E402
 
 CANVAS = (1920, 1080)
 ACTIVE_W = 1620
 PILLAR = (CANVAS[0] - ACTIVE_W) // 2
 COLORS = rf.COLORS
 TEXT_SUFFIXES = {".txt", ".md"}
+STATE_NAME = "sequencer_state.json"
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -63,14 +70,40 @@ def collect_inputs(paths: list[str]) -> list[Path]:
             raise ValueError(f"input not found: {path}")
     if not files:
         raise ValueError("no input files")
-    return files
-
-
-def archive_sha256(files: list[Path]) -> str:
-    h = hashlib.sha256()
+    seen: set[str] = set()
+    unique: list[Path] = []
     for path in files:
+        key = str(path.resolve())
+        if key not in seen:  # the same file given twice is archived once
+            seen.add(key)
+            unique.append(path)
+    return unique
+
+
+def display_names(files: list[Path]) -> list[str]:
+    """Distinguishable names: the file name, or a longer path suffix when names repeat."""
+    resolved = [PurePath(os.path.abspath(p)) for p in files]
+    depth = {i: 1 for i in range(len(files))}
+    while True:
+        names = ["/".join(r.parts[-depth[i]:]) for i, r in enumerate(resolved)]
+        clashes = {n for n in names if names.count(n) > 1}
+        if not clashes:
+            return names
+        grew = False
+        for i, n in enumerate(names):
+            if n in clashes and depth[i] < len(resolved[i].parts):
+                depth[i] += 1
+                grew = True
+        if not grew:
+            return [str(r) for r in resolved]
+
+
+def archive_sha256(files: list[Path], names: list[str] | None = None) -> str:
+    names = names or [p.name for p in files]
+    h = hashlib.sha256()
+    for path, name in zip(files, names):
         data = path.read_bytes()
-        h.update(path.name.encode("utf-8"))
+        h.update(name.encode("utf-8"))
         h.update(b"\0")
         h.update(len(data).to_bytes(8, "big"))
         h.update(data)
@@ -136,11 +169,34 @@ def render_content(page, tiles, font, line_h, header_h, footer_h, header: str, f
     return colorize(img, color)
 
 
+# Cover layout (pixels). The bottom block (archive hash + reading notes) is
+# reserved first, so the file table can never push it off the frame.
+COVER_TABLE_TOP = 410
+COVER_BOTTOM_BLOCK = 280
+COVER_BOTTOM_MARGIN = 14
+# (font size, row height, columns), tried in order until every row fits.
+COVER_TABLE_LAYOUTS = ((28, 38, 1), (24, 32, 2), (20, 27, 3), (18, 24, 3))
+
+
+def cover_table_layout(n_rows: int) -> tuple[int, int, int, int]:
+    """Return (font size, row height, columns, rows shown) for the roll index table."""
+    avail = 1080 - COVER_BOTTOM_MARGIN - COVER_BOTTOM_BLOCK - COVER_TABLE_TOP
+    for size, row_h, cols in COVER_TABLE_LAYOUTS:
+        capacity = (avail // row_h) * cols
+        if n_rows <= capacity:
+            return size, row_h, cols, n_rows
+    size, row_h, cols = COVER_TABLE_LAYOUTS[-1]
+    capacity = (avail // row_h) * cols
+    return size, row_h, cols, capacity - 1  # last cell says "+N more"
+
+
 def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], archive_hash: str,
                  color: str, font_path: str | None, when_utc: str, when_local: str):
+    """Render the roll index. Returns (image, list of text lines drawn)."""
     fg = COLORS[color]
     img = Image.new("RGB", CANVAS, (0, 0, 0))
     draw = ImageDraw.Draw(img)
+    text_lines: list[str] = []
     left = PILLAR + 48
     right = PILLAR + ACTIVE_W - 48
     title_font, _ = rf.load_font(font_path, 54)
@@ -148,40 +204,60 @@ def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], arch
     body, _ = rf.load_font(font_path, 28)
     small, _ = rf.load_font(font_path, 24)
 
+    def put(xy, text, font):
+        draw.text(xy, text, font=font, fill=fg)
+        text_lines.append(text)
+
     y = 40
-    draw.text((left, y), rf.fit_label(title_font, title or "OpenFilmText archive", right - left),
-              font=title_font, fill=fg)
+    put((left, y), rf.fit_label(title_font, title or "OpenFilmText archive", right - left), title_font)
     y += 74
-    draw.text((left, y), f"ROLL {roll:02d} / {total_rolls:02d}", font=big, fill=fg)
+    put((left, y), f"ROLL {roll:02d} / {total_rolls:02d}", big)
     y += 58
-    draw.text((left, y), f"UTC {when_utc}", font=body, fill=fg)
+    put((left, y), f"UTC {when_utc}", body)
     y += 38
-    draw.text((left, y), f"Local {when_local}", font=body, fill=fg)
+    put((left, y), f"Local {when_local}", body)
     y += 38
-    draw.text((left, y), "OpenFilmText 35mm", font=body, fill=fg)
+    put((left, y), "OpenFilmText 35mm", body)
     y += 52
     draw.line([left, y, right, y], fill=fg, width=2)
     y += 18
-    draw.text((left, y), "Files on this roll", font=big, fill=fg)
+    put((left, y), f"Files on this roll ({len(rows)})", big)
     y += 52
-    draw.text((left, y), "File", font=body, fill=fg)
-    draw.text((left + 780, y), "Frames", font=body, fill=fg)
+    assert y + 40 == COVER_TABLE_TOP
+
+    size, row_h, cols, shown = cover_table_layout(len(rows))
+    font, _ = rf.load_font(font_path, size)
+    col_w = (right - left) // cols
+    frames_w = rf.text_width(font, "00-00") + 8
+    name_w = col_w - frames_w - 24
+    per_col = -(-max(1, shown + (1 if shown < len(rows) else 0)) // cols)
+    for c in range(cols):
+        x = left + c * col_w
+        draw.text((x, y), "File", font=body, fill=fg)
+        draw.text((x + name_w + 12, y), "Frames", font=small, fill=fg)
+    text_lines.append("File Frames")
     y += 40
-    for row in rows:
-        name = rf.fit_label(body, row["file"], 740)
-        draw.text((left, y), name, font=body, fill=fg)
-        draw.text((left + 780, y), row["frames"], font=body, fill=fg)
-        y += 38
-        if y > 820:
-            break
+    cells = [(rf.fit_label(font, r["file"], name_w), r["frames"]) for r in rows[:shown]]
+    if shown < len(rows):
+        cells.append((f"+{len(rows) - shown} more: see archive_index.json", ""))
+    for i, (name, frames) in enumerate(cells):
+        c, r = divmod(i, per_col)
+        x = left + c * col_w
+        yy = y + r * row_h
+        draw.text((x, yy), name, font=font, fill=fg)
+        if frames:
+            draw.text((x + name_w + 12, yy), frames, font=font, fill=fg)
+        text_lines.append(f"{name} {frames}".rstrip())
+
+    y = 1080 - COVER_BOTTOM_MARGIN - COVER_BOTTOM_BLOCK
     y += 16
     draw.line([left, y, right, y], fill=fg, width=2)
     y += 18
-    draw.text((left, y), "Archive SHA-256", font=body, fill=fg)
+    put((left, y), "Archive SHA-256", body)
     y += 38
-    draw.text((left, y), archive_hash[:32], font=small, fill=fg)
+    put((left, y), archive_hash[:32], small)
     y += 32
-    draw.text((left, y), archive_hash[32:], font=small, fill=fg)
+    put((left, y), archive_hash[32:], small)
     y += 48
     notes = [
         "Reading notes:",
@@ -190,10 +266,11 @@ def render_cover(title: str, roll: int, total_rolls: int, rows: list[dict], arch
         "Read with an 8x-10x loupe. Keep the roll label with the film.",
     ]
     for line in notes:
-        draw.text((left, y), line, font=small, fill=fg)
+        put((left, y), line, small)
         y += 32
+    img.info["oft_bottom_y"] = y
     draw.rectangle([PILLAR, 0, PILLAR + ACTIVE_W - 1, 1079], outline=fg, width=1)
-    return img
+    return img, text_lines
 
 
 def split_rolls(content: list[dict], frames_per_roll: int) -> list[list[dict]]:
@@ -208,16 +285,72 @@ def split_rolls(content: list[dict], frames_per_roll: int) -> list[list[dict]]:
     return rolls
 
 
-def state_complete(roll_dir: Path, expected: int) -> bool:
-    state = roll_dir / "sequencer_state.json"
+def roll_rows(roll_content: list[dict]) -> list[dict]:
+    """Index rows: one per contiguous run of frames from the same source file."""
+    rows: list[dict] = []
+    for offset, item in enumerate(roll_content):
+        frame_no = offset + 2
+        if rows and rows[-1]["_key"] == item["source_key"] and rows[-1]["_last"] == frame_no - 1:
+            rows[-1]["_last"] = frame_no
+        else:
+            rows.append({"_key": item["source_key"], "file": item["source"],
+                         "_first": frame_no, "_last": frame_no})
+    out = []
+    for row in rows:
+        span = (f"{row['_first']:02d}" if row["_first"] == row["_last"]
+                else f"{row['_first']:02d}-{row['_last']:02d}")
+        out.append({"file": row["file"], "frames": span})
+    return out
+
+
+def roll_state(roll_dir: Path, mode: str) -> tuple[str, int]:
+    """Return (status, completed count): 'none', 'partial', 'complete' or 'foreign'."""
+    state = roll_dir / STATE_NAME
     if not state.is_file():
-        return False
+        return "none", 0
     try:
-        data = json.loads(state.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return False
+        data = seqmod.read_state(state)
+    except ValueError:
+        return "foreign", 0
+    manifest = roll_dir / "manifest.json"
+    if data.get("content_fingerprint") != seqmod.manifest_fingerprint(manifest, mode):
+        return "foreign", 0
     completed = data.get("completed_frames") or []
-    return len(completed) >= expected
+    frames = len(json.loads(manifest.read_text(encoding="utf-8"))["frames"])
+    return ("complete" if len(completed) >= frames else "partial"), len(completed)
+
+
+def render_key(**fields) -> str:
+    return sha256_bytes(json.dumps(fields, sort_keys=True).encode("utf-8"))
+
+
+def prepare_out_dir(out: Path, key: str, overwrite: bool) -> str | None:
+    """Make sure no stale frames from another render can be shot. Returns an error or None."""
+    if out.exists() and not out.is_dir():
+        return f"--out-dir {out} exists and is not a directory"
+    if not out.is_dir():
+        return None
+    index_path = out / "archive_index.json"
+    roll_dirs = sorted(p for p in out.glob("roll_*") if p.is_dir())
+    if not index_path.is_file() and not roll_dirs:
+        return None
+    old_key = None
+    if index_path.is_file():
+        try:
+            old_key = json.loads(index_path.read_text(encoding="utf-8")).get("render_key")
+        except (OSError, ValueError, AttributeError):
+            old_key = None
+    if old_key == key:
+        return None  # same archive and settings: re-rendering is identical (resume)
+    if not overwrite:
+        return (f"{out} already holds a different archive render (other files or settings). "
+                "Use a new --out-dir, or --overwrite to delete its roll_* folders "
+                "(including sequencer state) first")
+    for d in roll_dirs:
+        shutil.rmtree(d)
+    if index_path.is_file():
+        index_path.unlink()
+    return None
 
 
 def parse_args(argv=None):
@@ -225,7 +358,10 @@ def parse_args(argv=None):
     p.add_argument("inputs", nargs="+", help="UTF-8 .txt/.md files or directories")
     p.add_argument("--title", default="OpenFilmText archive")
     p.add_argument("--out-dir", default="output/archive")
-    p.add_argument("--frames-per-roll", type=int, default=36)
+    p.add_argument("--overwrite", action="store_true",
+                   help="delete roll folders of a different earlier render in --out-dir")
+    p.add_argument("--frames-per-roll", type=int, default=36,
+                   help="frames per roll including the cover; also passed to sequencer.py as --max-frames")
     p.add_argument("--color", choices=["white", "green"], default="white")
     p.add_argument("--exposure-s", type=float, default=1.0)
     p.add_argument("--font")
@@ -235,27 +371,50 @@ def parse_args(argv=None):
     p.add_argument("--backend", choices=["dry-run", "rpi", "gpio"], default="dry-run")
     p.add_argument("--roll", type=int, help="roll number to sequence (1-based)")
     p.add_argument("--resume", action="store_true", help="continue the next unfinished roll")
-    p.add_argument("--time-scale", type=float, default=0.0)
+    p.add_argument("--time-scale", type=float, default=None,
+                   help="passed to sequencer.py; default there: 1.0 on rpi/gpio, 0 on dry-run")
     return p.parse_args(argv)
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    if args.frames_per_roll < 2 or args.font_size < 1 or args.exposure_s < 0:
-        print("error: --frames-per-roll must be >= 2, --font-size >= 1, --exposure-s >= 0", file=sys.stderr)
+    if (args.frames_per_roll < 2 or args.font_size < 1 or not math.isfinite(args.exposure_s)
+            or args.exposure_s < 0):
+        print("error: --frames-per-roll must be >= 2, --font-size >= 1, --exposure-s a finite number >= 0",
+              file=sys.stderr)
+        return 2
+    if args.time_scale is not None and (not math.isfinite(args.time_scale) or args.time_scale < 0):
+        print("error: --time-scale must be a finite number >= 0", file=sys.stderr)
         return 2
     try:
         files = collect_inputs(args.inputs)
         texts = []
         for path in files:
-            texts.append((path, path.read_text(encoding="utf-8")))
-    except (ValueError, UnicodeDecodeError) as exc:
+            texts.append((path, path.read_text(encoding="utf-8-sig")))
+    except (ValueError, UnicodeDecodeError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    names = display_names(files)
 
     font, font_name = rf.load_font(args.font, args.font_size)
+    problems = []
+    for (path, text), name in zip(texts, names):
+        bad = rf.find_unsupported_chars(text + name, font)
+        if bad:
+            problems.append(f"{path}: {rf.describe_chars(bad)}")
+    bad_title = rf.find_unsupported_chars(args.title, font)
+    if bad_title:
+        problems.append(f"--title: {rf.describe_chars(bad_title)}")
+    if problems:
+        print(f"error: characters that font {font_name} cannot render faithfully would be lost on film:",
+              file=sys.stderr)
+        for line in problems:
+            print(f"  {line}", file=sys.stderr)
+        print("Choose a font that covers them with --font, or remove/transliterate them.", file=sys.stderr)
+        return 2
+
     content: list[dict] = []
-    for path, text in texts:
+    for (path, text), name in zip(texts, names):
         try:
             _args, tiles, pages, line_h, header_h, footer_h = paginate_file(text, font, args.font_size)
         except ValueError as exc:
@@ -263,7 +422,8 @@ def main(argv=None) -> int:
             return 2
         for page in pages:
             content.append({
-                "source": path.name,
+                "source": name,
+                "source_key": str(path.resolve()),
                 "page": page,
                 "tiles": tiles,
                 "line_h": line_h,
@@ -279,8 +439,19 @@ def main(argv=None) -> int:
         return 2
 
     out = Path(args.out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    archive_hash = archive_sha256(files)
+    archive_hash = archive_sha256(files, names)
+    key = render_key(archive_sha256=archive_hash, frames_per_roll=args.frames_per_roll, font=font_name,
+                     font_size=args.font_size, color=args.color, exposure_s=args.exposure_s,
+                     mode=args.mode, title=args.title)
+    try:
+        problem = prepare_out_dir(out, key, args.overwrite)
+        if problem is None:
+            out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        problem = f"cannot prepare --out-dir {out}: {exc}"
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
     now = dt.datetime.now().astimezone()
     when_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     when_local = now.strftime("%Y-%m-%d %H:%M %Z")
@@ -289,40 +460,33 @@ def main(argv=None) -> int:
         "project": "OpenFilmText",
         "title": args.title,
         "archive_sha256": archive_hash,
+        "render_key": key,
         "font": font_name,
+        "font_size": args.font_size,
         "color": args.color,
         "frames_per_roll": args.frames_per_roll,
         "total_rolls": total_rolls,
         "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "files": [{"file": p.name, "sha256": sha256_bytes(p.read_bytes())} for p in files],
+        "files": [{"file": n, "sha256": sha256_bytes(p.read_bytes())} for p, n in zip(files, names)],
         "rolls": [],
     }
 
     for roll_no, roll_content in enumerate(rolls, start=1):
         roll_dir = out / f"roll_{roll_no:02d}"
         roll_dir.mkdir(parents=True, exist_ok=True)
-        # Frame ranges on this roll, content frames numbered from 02.
-        ranges: dict[str, list[int]] = {}
-        for offset, item in enumerate(roll_content):
-            frame_no = offset + 2
-            ranges.setdefault(item["source"], []).append(frame_no)
-        rows = []
-        for name, nums in ranges.items():
-            if nums[0] == nums[-1]:
-                span = f"{nums[0]:02d}"
-            else:
-                span = f"{nums[0]:02d}-{nums[-1]:02d}"
-            rows.append({"file": name, "frames": span})
+        rows = roll_rows(roll_content)
         if not rows:
             rows.append({"file": "(no content)", "frames": "-"})
 
-        cover = render_cover(args.title, roll_no, total_rolls, rows, archive_hash,
-                             args.color, args.font, when_utc, when_local)
+        cover, cover_lines = render_cover(args.title, roll_no, total_rolls, rows, archive_hash,
+                                          args.color, args.font, when_utc, when_local)
         cover_name = "frame_0001.png"
         cover.save(roll_dir / cover_name)
+        (roll_dir / "frame_0001.txt").write_text("\n".join(cover_lines) + "\n", encoding="utf-8")
         manifest_frames = [{
             "index": 1,
             "file": cover_name,
+            "text_file": "frame_0001.txt",
             "exposure_s": args.exposure_s,
             "label": f"ROLL {roll_no:02d} / {total_rolls:02d} index",
             "sha256": sha256_bytes((roll_dir / cover_name).read_bytes()),
@@ -341,12 +505,16 @@ def main(argv=None) -> int:
             )
             name = f"frame_{frame_no:04d}.png"
             img.save(roll_dir / name)
+            text_name = f"frame_{frame_no:04d}.txt"
+            (roll_dir / text_name).write_bytes(item["text"].encode("utf-8"))
             manifest_frames.append({
                 "index": frame_no,
                 "file": name,
+                "text_file": text_name,
                 "exposure_s": args.exposure_s,
                 "label": header,
-                "sha256": text_hash,
+                "sha256": sha256_bytes((roll_dir / name).read_bytes()),
+                "sha256_of": "file",
                 "text_sha256": text_hash,
                 "source": item["source"],
                 "kind": "content",
@@ -360,6 +528,7 @@ def main(argv=None) -> int:
             "title": args.title,
             "mode": args.mode,
             "archive_sha256": archive_hash,
+            "frames_per_roll": args.frames_per_roll,
             "frames": manifest_frames,
         }
         (roll_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -381,11 +550,13 @@ def main(argv=None) -> int:
 
     selected = args.roll
     if args.resume and selected is None:
-        selected = None
-        for roll_no, roll_content in enumerate(rolls, start=1):
-            roll_dir = out / f"roll_{roll_no:02d}"
-            expected = 1 + len(roll_content)
-            if not state_complete(roll_dir, expected):
+        for roll_no in range(1, total_rolls + 1):
+            status, _done = roll_state(out / f"roll_{roll_no:02d}", args.mode)
+            if status == "foreign":
+                print(f"error: roll {roll_no:02d} has a sequencer state from different content or "
+                      "settings; refusing to resume", file=sys.stderr)
+                return 2
+            if status != "complete":
                 selected = roll_no
                 break
         if selected is None:
@@ -402,15 +573,16 @@ def main(argv=None) -> int:
         sys.executable, str(HERE / "sequencer" / "sequencer.py"),
         "--manifest", str(roll_dir / "manifest.json"),
         "--backend", args.backend,
-        "--state-file", str(roll_dir / "sequencer_state.json"),
-        "--time-scale", str(args.time_scale),
+        "--state-file", str(roll_dir / STATE_NAME),
         "--mode", args.mode,
+        "--max-frames", str(args.frames_per_roll),
     ]
-    if args.resume:
-        state = roll_dir / "sequencer_state.json"
-        if state.is_file():
-            cmd.append("--resume")
+    if args.time_scale is not None:
+        cmd += ["--time-scale", str(args.time_scale)]
+    if args.resume and (roll_dir / STATE_NAME).is_file():
+        cmd.append("--resume")
     print("sequencer:", " ".join(cmd))
+    sys.stdout.flush()
     proc = subprocess.run(cmd)
     return proc.returncode
 

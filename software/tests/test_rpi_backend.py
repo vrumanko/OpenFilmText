@@ -325,7 +325,7 @@ class SequencerE2E(unittest.TestCase):
     def run_seq(self, mode, be):
         return sequencer.main([
             "--backend", "rpi", "--frames-dir", str(self.frames), "--mode", mode,
-            "--quiet", "--log", str(self.root / "run.json"),
+            "--quiet", "--log", str(self.root / "run.json"), "--time-scale", "0.01",
         ])
 
     def test_dark_shroud(self):
@@ -366,7 +366,7 @@ class SequencerE2E(unittest.TestCase):
         try:
             rc = sequencer.main([
                 "--backend", "gpio", "--frames-dir", str(self.frames),
-                "--mode", "shutter-timed", "--shutter-pulse-ms", "5",
+                "--mode", "shutter-timed", "--shutter-pulse-ms", "5", "--time-scale", "0.01",
                 "--quiet", "--log", str(self.root / "run.json"),
             ])
         finally:
@@ -401,6 +401,7 @@ class SequencerE2E(unittest.TestCase):
             rc = sequencer.main([
                 "--backend", "rpi", "--frames-dir", str(self.frames),
                 "--mode", "dark-shroud", "--quiet", "--log", str(self.root / "abort.json"),
+                "--time-scale", "0.01",
             ])
         finally:
             sequencer.RPiBackend = orig

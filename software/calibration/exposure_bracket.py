@@ -60,8 +60,12 @@ def parse_list(value: str) -> list[str]:
 
 def ev_ladder(start_s: float, end_s: float, step: str) -> list[float]:
     """Geometric exposure ladder from start_s to end_s in 1/2 or 1/3 EV steps."""
+    if not (math.isfinite(start_s) and math.isfinite(end_s)):
+        raise ValueError("exposure range must be finite numbers")
     if start_s <= 0 or end_s <= 0 or end_s < start_s:
         raise ValueError("exposure range must be positive and end >= start")
+    if end_s > 3600:
+        raise ValueError("--exposure-max must be <= 3600 s")
     if step == "1/2":
         ratio = math.sqrt(2.0)
     elif step == "1/3":
@@ -90,21 +94,42 @@ def format_exposure(seconds: float) -> str:
     return f"{seconds:.3f}s"
 
 
+def ev_steps(exposures: list[float]) -> list[float]:
+    """EV difference between consecutive exposures, rounded to 0.01 EV."""
+    return [round(math.log2(b / a), 2) for a, b in zip(exposures, exposures[1:])]
+
+
+def select_exposures(exposures: list[float], frames: int, groups: int) -> list[float]:
+    """Exposures used for every colour/font-size group so the plan fits the roll.
+
+    Every group gets the same exposures, so white and green (and every font
+    size) can be compared frame for frame. When the full ladder does not fit,
+    it is thinned evenly (always keeping both ends).
+    """
+    if groups * len(exposures) <= frames:
+        return list(exposures)
+    per = frames // groups
+    if per < 1:
+        raise ValueError(f"{frames} frame(s) cannot hold {groups} colour/font-size combinations; "
+                         "use fewer --colors/--font-sizes or more --frames")
+    if per == 1:
+        return [exposures[len(exposures) // 2]]
+    idx = sorted({round(i * (len(exposures) - 1) / (per - 1)) for i in range(per)})
+    return [exposures[i] for i in idx]
+
+
 def build_plan(frames: int, colors: list[str], font_sizes: list[int],
                exposures: list[float]) -> list[dict]:
-    combos = [(color, size, exp) for color in colors for size in font_sizes for exp in exposures]
-    if not combos:
+    if not colors or not font_sizes or not exposures:
         raise ValueError("no colour, font size or exposure combinations")
-    if len(combos) >= frames:
-        if frames == 1:
-            chosen = [combos[0]]
-        else:
-            chosen = [combos[round(i * (len(combos) - 1) / (frames - 1))] for i in range(frames)]
-    else:
-        chosen = [combos[i % len(combos)] for i in range(frames)]
+    chosen = select_exposures(exposures, frames, len(colors) * len(font_sizes))
     plan = []
-    for i, (color, size, exp) in enumerate(chosen, start=1):
-        plan.append({"index": i, "color": color, "font_size": size, "exposure_s": round(exp, 4)})
+    i = 0
+    for color in colors:
+        for size in font_sizes:
+            for exp in chosen:
+                i += 1
+                plan.append({"index": i, "color": color, "font_size": size, "exposure_s": round(exp, 4)})
     return plan
 
 
@@ -156,7 +181,7 @@ def render_bracket_frame(item: dict, total: int, aperture: str, film_stock: str,
         header_size -= 1
         header_font, font_name = load_font(font_path, header_size)
     if text_width(header_font, header) > max_w:
-        raise RuntimeError("header does not fit the active area")
+        raise ValueError("frame header does not fit the active area; shorten --film-stock/--aperture")
     draw.text((left, 30), header, font=header_font, fill=fg)
     draw.line([left, 86, right, 86], fill=fg, width=2)
 
@@ -233,13 +258,14 @@ def render_bracket_frame(item: dict, total: int, aperture: str, film_stock: str,
     return img, font_name
 
 
-def write_sheet(out: Path, plan: list[dict], aperture: str, film_stock: str, ev_step: str) -> None:
+def write_sheet(out: Path, plan: list[dict], aperture: str, film_stock: str, ev_step: str,
+                step_note: str | None = None) -> None:
     md = [
         "# OpenFilmText exposure bracket sheet",
         "",
         f"- Film stock: {film_stock}",
         f"- Aperture: {aperture}",
-        f"- EV step: {ev_step}",
+        f"- EV step: {step_note or ev_step}",
         f"- Frames: {len(plan)}",
         "",
         "After development, inspect each frame with an 8x-10x loupe and note legibility.",
@@ -273,14 +299,16 @@ def write_sheet(out: Path, plan: list[dict], aperture: str, film_stock: str, ev_
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Generate an OpenFilmText exposure-bracketing test roll.")
     p.add_argument("--output", "-o", default="output/bracket", help="output directory")
-    p.add_argument("--frames", type=int, default=36, help="number of frames on the roll (default: 36)")
+    p.add_argument("--frames", type=int, default=36,
+                   help="roll capacity (default: 36). The defaults use exactly 36 frames: "
+                        "2 colours x 2 font sizes x 9 exposures 0.25-4 s in 1/2 EV steps")
     p.add_argument("--film-stock", default="Adox CMS 20 II", help="film stock label stamped on each frame")
     p.add_argument("--aperture", default="f/5.6", help="aperture label stamped on each frame")
     p.add_argument("--ev-step", choices=["1/2", "1/3"], default="1/2", help="exposure ladder step (default: 1/2)")
-    p.add_argument("--exposure-min", type=float, default=0.125, help="shortest exposure in seconds")
-    p.add_argument("--exposure-max", type=float, default=8.0, help="longest exposure in seconds")
+    p.add_argument("--exposure-min", type=float, default=0.25, help="shortest exposure in seconds")
+    p.add_argument("--exposure-max", type=float, default=4.0, help="longest exposure in seconds")
     p.add_argument("--colors", default="white,green", help="comma-separated colours: white,green")
-    p.add_argument("--font-sizes", default="8,10,12", help="comma-separated font sizes in pixels")
+    p.add_argument("--font-sizes", default="10,12", help="comma-separated font sizes in pixels")
     p.add_argument("--font", help="path to a monospace TTF/OTF font")
     p.add_argument("--mode", choices=["dark-shroud", "shutter-timed"], default="dark-shroud",
                    help="exposure mode written into manifest.json")
@@ -304,19 +332,37 @@ def main(argv=None) -> int:
     if not font_sizes or any(v < 6 for v in font_sizes):
         print("error: --font-sizes must be >= 6", file=sys.stderr)
         return 2
+    if len(args.film_stock) > 60 or len(args.aperture) > 20:
+        print("error: --film-stock must be <= 60 and --aperture <= 20 characters", file=sys.stderr)
+        return 2
     try:
         ladder = ev_ladder(args.exposure_min, args.exposure_max, args.ev_step)
         plan = build_plan(args.frames, colors, font_sizes, ladder)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    used = sorted({item["exposure_s"] for item in plan})
+    groups = len(colors) * len(font_sizes)
+    step_note = None
+    if len(used) < len(ladder):
+        steps = ev_steps(used)
+        step_note = (f"{args.ev_step} EV requested, but the {len(ladder)}-step ladder x {groups} "
+                     f"colour/font-size combination(s) needs {len(ladder) * groups} frames; thinned to "
+                     f"{len(used)} exposures with actual steps {', '.join(f'{s:g}' for s in steps)} EV")
+        print(f"warning: {step_note}", file=sys.stderr)
+    if len(plan) < args.frames:
+        print(f"note: {len(plan)} of {args.frames} frames used (every combination once)", file=sys.stderr)
 
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     manifest_frames = []
     font_name = ""
     for item in plan:
-        img, font_name = render_bracket_frame(item, len(plan), args.aperture, args.film_stock, args.font)
+        try:
+            img, font_name = render_bracket_frame(item, len(plan), args.aperture, args.film_stock, args.font)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         name = f"frame_{item['index']:04d}.png"
         path = out / name
         img.save(path)
@@ -346,11 +392,12 @@ def main(argv=None) -> int:
         "film_stock": args.film_stock,
         "aperture": args.aperture,
         "ev_step": args.ev_step,
+        "ev_steps_actual": ev_steps(used),
         "font": font_name,
         "frames": manifest_frames,
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    write_sheet(out, plan, args.aperture, args.film_stock, args.ev_step)
+    write_sheet(out, plan, args.aperture, args.film_stock, args.ev_step, step_note)
     print(f"bracket frames: {len(plan)} -> {out}")
     print(f"font: {font_name}")
     print(f"manifest: {out / 'manifest.json'}")

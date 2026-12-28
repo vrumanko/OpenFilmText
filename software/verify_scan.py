@@ -3,13 +3,18 @@
 
 The image is normalised to black text on a white background, optionally
 cropped, rotated and thresholded, then read with Tesseract or with a
-pre-extracted OCR text file. The tool reports character error rate (CER),
-word error rate (WER), line accuracy, and whether the footer checksum
-SHA256: <hex> matches the expected frame text or the roll manifest.
+pre-extracted OCR text file. The body text is compared with the expected
+frame text: --expected-text, or the frame_NNNN.txt that archive_pipeline.py
+writes next to every frame and lists in manifest.json ("text_file"). The
+tool reports character error rate (CER), word error rate (WER), line
+accuracy, and whether the footer checksum SHA256: <hex> matches the
+manifest. A frame only passes when its body text was actually compared:
+a matching footer alone is reported as NOT VERIFIED, and empty OCR fails.
 
 Exit codes:
-  0  verification passed
-  1  verification failed (CER above --max-cer, or checksum mismatch)
+  0  verification passed (body compared, CER within --max-cer, no mismatch)
+  1  verification failed or not verified (CER too high, checksum/header
+     mismatch, no text read, or no expected text to compare the body with)
   2  invalid arguments or missing input
   3  tesseract is not installed and --ocr-text was not given
 
@@ -38,7 +43,14 @@ HEADER_RE = re.compile(
     r"ROLL\s*(\d+)\s*/\s*(\d+)\s*\|\s*FR\s*(\d+)\s*/\s*(\d+)",
     re.IGNORECASE,
 )
-FOOTER_RE = re.compile(r"SHA\s*256\s*:\s*([0-9a-fA-F]{8,64})", re.IGNORECASE)
+# Footer label, tolerant of OCR confusions in "SHA256:" itself; the value is
+# validated and normalised by parse_footer().
+FOOTER_RE = re.compile(r"SHA\s*2\s*[5S]\s*6\s*[:;.]?\s*([0-9A-Za-z|!]{4,64})", re.IGNORECASE)
+# Common OCR confusions of hexadecimal digits (letters a-f are valid as-is).
+OCR_HEX_FIXES = str.maketrans({"O": "0", "o": "0", "Q": "0", "l": "1", "I": "1", "i": "1",
+                               "|": "1", "!": "1", "S": "5", "s": "5", "Z": "2", "z": "2",
+                               "g": "9", "q": "9", "G": "6"})
+HEX_RE = re.compile(r"^[0-9a-f]+$")
 
 
 def levenshtein(a, b) -> int:
@@ -115,20 +127,54 @@ def parse_header(text: str) -> dict | None:
     }
 
 
+def parse_footer(text: str) -> tuple[str, str | None]:
+    """Find the frame footer: the *last* SHA256 label, so body text that
+    happens to contain "SHA256: ..." is not mistaken for it.
+
+    Returns (status, hex): status is "found", "unreadable" (label present,
+    value not a hex string even after OCR-confusion fixes) or "missing".
+    """
+    matches = list(FOOTER_RE.finditer(text))
+    if not matches:
+        return "missing", None
+    raw = matches[-1].group(1)
+    fixed = raw.translate(OCR_HEX_FIXES).lower()
+    if len(fixed) < 8 or not HEX_RE.match(fixed):
+        return "unreadable", None
+    return "found", fixed
+
+
 def parse_footer_sha(text: str) -> str | None:
-    match = FOOTER_RE.search(text)
-    if not match:
-        return None
-    return match.group(1).lower()
+    return parse_footer(text)[1]
+
+
+def compare_footer(footer: str, want_hash: str) -> str:
+    """'match', 'match (1 OCR substitution)' or 'mismatch' for a footer prefix."""
+    want = want_hash[:len(footer)]
+    if len(want) != len(footer):
+        return "mismatch"
+    diff = sum(1 for a, b in zip(footer, want) if a != b)
+    if diff == 0:
+        return "match"
+    if diff == 1 and len(footer) >= 12:
+        return "match (1 OCR substitution)"
+    return "mismatch"
 
 
 def strip_header_footer(text: str) -> str:
-    kept = []
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if HEADER_RE.search(line) or FOOTER_RE.search(line):
-            continue
-        kept.append(line)
-    return "\n".join(kept)
+    """Drop the first header line and the last footer line; keep body lines
+    that merely contain similar text."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    drop: set[int] = set()
+    for i, line in enumerate(lines):
+        if HEADER_RE.search(line):
+            drop.add(i)
+            break
+    for i in range(len(lines) - 1, -1, -1):
+        if i not in drop and FOOTER_RE.search(lines[i]):
+            drop.add(i)
+            break
+    return "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
 def otsu_threshold(hist: list[int]) -> int:
@@ -167,11 +213,35 @@ def parse_crop(value: str) -> tuple[int, int, int, int]:
     return x, y, w, h
 
 
+def to_gray8(src: Image.Image) -> Image.Image:
+    """Convert any scan (8-bit, 16-bit or float) to 8-bit grayscale.
+
+    Pillow's convert("L") clips 16-bit values instead of scaling them, which
+    turns a 16-bit scan completely white; scale by the real range instead.
+    """
+    if src.mode in ("I;16", "I;16L", "I;16B", "I;16N", "I", "F"):
+        img = src.convert("F") if src.mode != "F" else src
+        lo, hi = img.getextrema()
+        if src.mode.startswith("I;16"):
+            scale = 255.0 / 65535.0
+        elif hi <= 255 and lo >= 0:
+            scale = 1.0
+        elif hi <= 1.0 and lo >= 0 and src.mode == "F":
+            scale = 255.0
+        else:
+            scale = 255.0 / 65535.0 if hi <= 65535 else 255.0 / float(hi or 1)
+        return img.point(lambda v, s=scale: v * s).convert("L")
+    if src.mode in ("1", "L"):
+        return src.convert("L")
+    return src.convert("RGB").convert("L")
+
+
 def preprocess_image(path: str | Path, invert: str = "auto", crop=None, rotate: int = 0,
                      threshold: int | None = None, autocontrast: bool = True) -> Image.Image:
     """Return a grayscale image with dark text on a light background."""
     with Image.open(path) as src:
-        img = src.convert("L")
+        src.load()
+        img = to_gray8(src)
     if crop is not None:
         x, y, w, h = crop
         img = img.crop((x, y, x + w, y + h))
@@ -179,7 +249,12 @@ def preprocess_image(path: str | Path, invert: str = "auto", crop=None, rotate: 
         img = img.rotate(-rotate, expand=True)
     if autocontrast:
         img = ImageOps.autocontrast(img)
-    hist = img.histogram()
+    # Decide the polarity on the central 60 % only, so a dark film holder or
+    # unexposed rebate around the frame does not flip the decision.
+    w, h = img.size
+    centre = img.crop((int(w * 0.2), int(h * 0.2), max(int(w * 0.8), int(w * 0.2) + 1),
+                       max(int(h * 0.8), int(h * 0.2) + 1)))
+    hist = centre.histogram()
     count = sum(hist) or 1
     mean = sum(i * hist[i] for i in range(256)) / count
     if invert == "always":
@@ -217,13 +292,16 @@ def run_tesseract(image: Image.Image, cmd: str, lang: str, psm: int) -> str:
 
 def load_manifest_frame(manifest_path: Path, frame_no: int) -> dict:
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("manifest must be a JSON object")
     frames = data.get("frames")
     if not isinstance(frames, list):
         raise ValueError("manifest has no frames list")
     for item in frames:
-        if int(item.get("index", -1)) == frame_no:
+        if isinstance(item, dict) and item.get("index") == frame_no:
             found = dict(item)
             found["_manifest"] = data
+            found["_dir"] = str(manifest_path.resolve().parent)
             return found
     raise ValueError(f"frame {frame_no} not found in {manifest_path}")
 
@@ -250,7 +328,8 @@ def write_reports(result: dict, json_path: str | None, md_path: str | None) -> N
         lines = [
             "# OpenFilmText scan verification",
             "",
-            f"- Result: {'PASS' if result['passed'] else 'FAIL'}",
+            f"- Result: {result['result']}",
+            f"- Body: {result['body_status']}",
             f"- CER: {result['cer']}",
             f"- WER: {result['wer']}",
             f"- Line accuracy: {result['line_accuracy']}",
@@ -266,12 +345,15 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Verify a scanned OpenFilmText negative or frame image against source text or manifest.json.")
     p.add_argument("image", help="scanned negative, positive print, or rendered PNG")
-    p.add_argument("--expected-text", help="UTF-8 file with the expected frame text")
+    p.add_argument("--expected-text", help="UTF-8 file with the expected frame text "
+                                           "(default with --manifest: the frame's text_file)")
     p.add_argument("--manifest", help="roll manifest.json")
     p.add_argument("--frame", type=int, help="frame index inside --manifest")
     p.add_argument("--ocr-text", help="pre-extracted OCR text; skips tesseract")
-    p.add_argument("--invert", choices=["auto", "always", "never"], default="auto")
-    p.add_argument("--crop", help="crop rectangle x,y,w,h before rotation")
+    p.add_argument("--invert", choices=["auto", "always", "never"], default="auto",
+                   help="auto decides from the centre of the image; use never/always (or --crop) "
+                        "when a dark film holder or rebate fills much of the scan")
+    p.add_argument("--crop", help="crop rectangle x,y,w,h before rotation (e.g. to cut away the film holder)")
     p.add_argument("--rotate", type=int, choices=[0, 90, 180, 270], default=0)
     p.add_argument("--threshold", type=int, help="binarisation threshold 0-255 (default: Otsu)")
     p.add_argument("--no-autocontrast", action="store_true")
@@ -303,8 +385,8 @@ def main(argv=None) -> int:
     if args.threshold is not None and not 0 <= args.threshold <= 255:
         print("error: --threshold must be between 0 and 255", file=sys.stderr)
         return 2
-    if args.max_cer < 0:
-        print("error: --max-cer must be >= 0", file=sys.stderr)
+    if not 0 <= args.max_cer <= 1:
+        print("error: --max-cer must be between 0 and 1", file=sys.stderr)
         return 2
 
     crop = None
@@ -346,14 +428,6 @@ def main(argv=None) -> int:
             print(f"error: tesseract failed: {exc}", file=sys.stderr)
             return 1
 
-    expected_text = None
-    if args.expected_text:
-        exp_path = Path(args.expected_text)
-        if not exp_path.is_file():
-            print(f"error: expected text not found: {exp_path}", file=sys.stderr)
-            return 2
-        expected_text = exp_path.read_text(encoding="utf-8")
-
     frame = None
     if args.manifest:
         try:
@@ -362,34 +436,55 @@ def main(argv=None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
 
+    expected_text = None
+    expected_source = None
+    if args.expected_text:
+        exp_path = Path(args.expected_text)
+    elif frame is not None and frame.get("text_file"):
+        exp_path = Path(frame["_dir"]) / str(frame["text_file"])
+    else:
+        exp_path = None
+    if exp_path is not None:
+        if not exp_path.is_file():
+            print(f"error: expected text not found: {exp_path}", file=sys.stderr)
+            return 2
+        expected_text = exp_path.read_text(encoding="utf-8-sig")
+        expected_source = str(exp_path)
+
     header = parse_header(ocr_raw)
-    footer = parse_footer_sha(ocr_raw)
+    footer_state, footer = parse_footer(ocr_raw)
     body = normalize_text(strip_header_footer(ocr_raw))
+    ocr_empty = not ocr_raw.strip()
 
     cer_value = None
     wer_value = None
     line_value = None
-    cer_ok = True
+    cer_ok = False
+    body_status = "not verified (no expected text; use --expected-text or a manifest with text_file)"
     if expected_text is not None:
         ref = normalize_text(strip_header_footer(expected_text))
         cer_value = cer(ref, body)
         wer_value = wer(ref, body)
         line_value = line_accuracy(ref, body)
-        cer_ok = cer_value <= args.max_cer
+        cer_ok = cer_value <= args.max_cer and not (ref and not body)
+        body_status = (f"compared with {expected_source}: CER {cer_value:.4f}"
+                       + ("" if cer_ok else f" exceeds {args.max_cer:.4f}"))
 
-    want_hash = expected_hash(frame, expected_text)
+    is_cover = frame is not None and frame.get("kind") == "cover"
+    want_hash = None if is_cover else expected_hash(frame, None if frame is not None else expected_text)
     checksum_status = "not checked"
     checksum_ok = True
-    if footer and want_hash:
-        checksum_ok = want_hash.startswith(footer)
-        checksum_status = "match" if checksum_ok else "mismatch"
+    if is_cover:
+        checksum_status = "cover frame has no text checksum"
+    elif footer and want_hash:
+        checksum_status = compare_footer(footer, want_hash)
+        checksum_ok = checksum_status != "mismatch"
+    elif want_hash and footer_state == "unreadable":
+        checksum_status = "footer unreadable (not a mismatch)"
     elif want_hash and frame is not None and frame.get("kind") == "content":
-        checksum_ok = False
         checksum_status = "footer missing"
     elif footer and not want_hash:
         checksum_status = "footer present, no reference hash"
-    elif frame is not None and frame.get("kind") == "cover":
-        checksum_status = "cover frame has no text checksum"
 
     header_ok = True
     header_status = "not checked"
@@ -403,9 +498,19 @@ def main(argv=None) -> int:
     elif header:
         header_status = "parsed"
 
-    passed = cer_ok and checksum_ok and header_ok
+    if ocr_empty:
+        body_status = "no text read (empty OCR)"
+    passed = (not ocr_empty) and expected_text is not None and cer_ok and checksum_ok and header_ok
+    if passed:
+        verdict = "PASS"
+    elif expected_text is None and not ocr_empty and checksum_ok and header_ok:
+        verdict = "NOT VERIFIED"
+    else:
+        verdict = "FAIL"
     result = {
         "passed": passed,
+        "result": verdict,
+        "body_status": body_status,
         "cer": None if cer_value is None else round(cer_value, 6),
         "wer": None if wer_value is None else round(wer_value, 6),
         "line_accuracy": None if line_value is None else round(line_value, 6),
@@ -418,9 +523,13 @@ def main(argv=None) -> int:
         "frame": args.frame,
         "image": str(image_path),
     }
-    print(f"result: {'PASS' if passed else 'FAIL'}")
+    if verdict == "NOT VERIFIED":
+        print("result: NOT VERIFIED (footer/header checked only; body text was not compared)")
+    else:
+        print(f"result: {verdict}")
+    print(f"body: {body_status}")
     if cer_value is None:
-        print("CER: n/a (no --expected-text)")
+        print("CER: n/a (no expected text)")
     else:
         print(f"CER: {cer_value:.4f} (max {args.max_cer:.4f})")
         print(f"WER: {wer_value:.4f}")
