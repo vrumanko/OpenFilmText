@@ -134,7 +134,8 @@ ax.text(-8, 0, "carrier plate + Waveshare 16103 (glass front at 8.7)", rotation=
 for sg in (-1, 1):
     prof = [(0, lip_pocket_w / 2), (2.3, lip_pocket_w / 2), (2.3, pocket_w / 2), (collar_pocket_depth, pocket_w / 2),
             (collar_pocket_depth, collar_open_w / 2), (s_baf1, collar_open_w / 2), (s_baf1, baffle_w / 2 - 1.6),
-            (s_lip1, baffle_w / 2 - 1.6), (s_lip1, lip_w_out / 2), (s_baf1, lip_w_out / 2), (s_baf1, baffle_w / 2),
+            (s_lip1, baffle_w / 2 - 1.6), (s_lip1, lip_w_out / 2), (s_baf1, lip_w_out / 2),
+            (s_baf1 - (lip_w_out - baffle_w) / 2, baffle_w / 2),  # 45 degree chamfer under the lip
             (s_fl1, baffle_w / 2), (s_fl1, collar_flange_w / 2), (0, collar_flange_w / 2)]
     ax.add_patch(Polygon([(x, sg * h) for x, h in prof], closed=True, fc=FC, ec=PART, lw=0.9))
 
@@ -168,12 +169,12 @@ for sg in (-1, 1):
 ax.add_patch(Rectangle((s_adapt_rear - 1, -27.5), 6, 55, fill=False, ec=REF, lw=0.8, ls=(0, (4, 2))))
 
 ax.add_patch(Rectangle((s_adapt_rear - 46, -barrel_od / 2), 45, barrel_od, fill=False, ec=GREY, lw=0.9, ls=(0, (4, 2))))
-ax.text(s_adapt_rear - 24, 0, "FD 100 mm f/4 Macro\nlens barrel *", ha="center", va="center", fontsize=7.5, color=GREY)
+ax.text(s_adapt_rear - 23.5, -12, "FD 100/4\nMacro\nbarrel *", ha="center", va="center", fontsize=7.5, color=GREY)
 ax.plot([-8, s_adapt_rear - 48], [0, 0], color=REF, lw=0.6, ls=(0, (6, 2, 1, 2)))
 dim_h(ax, 0, s_fl1, collar_flange_w / 2 + 4, "11.6 tray", off=1.0, fs=7.5)
 
 ax.text(sd0 + 70, 0, "display half\n(rectangular socket -> round spigot)", fontsize=8.5, ha="center", va="center")
-ax.text(sl0 + 105, 0, "lens half\n(round overlap socket -> round lens socket)", fontsize=8.5, ha="center", va="center")
+ax.text(sl0 + 42, 12, "lens half\n(round overlap socket -> round lens socket)", fontsize=8.5, ha="center", va="center")
 ax.text(20, -collar_flange_w / 2 - 5, "display-side collar", ha="center", va="top", fontsize=8)
 ax.text(s_sleeve_front - 12, rl + 10, "lens-side adapter\n(52 mm ring shown;\nbarrel clamp alternative)", fontsize=8, ha="center", va="bottom")
 
@@ -206,9 +207,10 @@ dim_h(ax, -lip_w_out / 2, lip_w_out / 2, -collar_flange_h / 2 - 7, "114.0 raised
 dim_h(ax, -baffle_w / 2, baffle_w / 2, -collar_flange_h / 2 - 16, "111.0 baffle", off=-4.5, ext_from=-baffle_h / 2)
 dim_v(ax, -lip_h_out / 2, lip_h_out / 2, collar_flange_w / 2 + 6, "78.9 lip", ext_from=lip_w_out / 2)
 dim_v(ax, -collar_flange_h / 2, collar_flange_h / 2, -collar_flange_w / 2 - 7, "100.0", off=-2.0, ext_from=-collar_flange_w / 2)
-ax.text(0, -collar_flange_h / 2 - 27, "lip is 1.5 proud of the baffle on every side", ha="center", fontsize=8, color=PART)
+ax.text(0, -collar_flange_h / 2 - 31, "lip is 1.5 proud of the baffle on every side,\nwith a 45 deg chamfer underneath (no support)",
+        ha="center", va="top", fontsize=8, color=PART)
 ax.set_xlim(-collar_flange_w / 2 - 16, collar_flange_w / 2 + 18)
-ax.set_ylim(-collar_flange_h / 2 - 32, collar_flange_h / 2 + 14)
+ax.set_ylim(-collar_flange_h / 2 - 46, collar_flange_h / 2 + 14)
 
 # ======================= C: lens-side adapters =======================
 ax = fig.add_axes([0.33, 0.06, 0.36, 0.44])

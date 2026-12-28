@@ -80,6 +80,8 @@ carrier_base_extra_y = 16.0;  // [DESIGN] base extends beyond rail outer faces
 m5_slot_w            = 5.5;   // M5 clearance slot
 m5_slot_len          = 16.0;  // slot length for lateral adjustment
 gusset_t             = 4.0;
+carrier_gusset_overlap = 16.0; // [DESIGN] min. height the gussets reach up the plate back (from the plate bottom)
+carrier_skirt_overlap  = 4.0;  // [DESIGN] skirt (plate extension down to the base) overlap with the plate
 
 // ---------------------------------------------------------------- optical axis height
 // Height of the lens optical axis above the BOTTOM of the AE Motor Drive FN

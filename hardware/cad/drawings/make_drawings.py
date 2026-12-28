@@ -45,6 +45,8 @@ AXIS_Z = CAM_AXIS_Z + SLED_T
 PLATE_W = PANEL_W + 2 * MARGIN_X
 PLATE_TOP = AXIS_Z + PANEL_H / 2 + TOP_MARGIN
 PLATE_BOT = AXIS_Z - PANEL_H / 2 - BOTTOM_DROP
+SKIRT_TOP = PLATE_BOT + 4.0                          # carrier_skirt_overlap
+GUSSET_TOP = BASE_T + max(40.0, PLATE_BOT - BASE_T + 16.0)  # carrier_gusset_overlap
 RAIL_SPACING = 60.0
 BASE_W = RAIL_SPACING + 20 + 2 * 16
 COLLAR_DX = PANEL_W / 2 + 6.0
@@ -138,7 +140,7 @@ def bench_layout():
                          closed=True, fc="#2b2b2b", ec="black", lw=LW))
     ax.text(25, md_top + 40, "Canon\nNew F-1", ha="center", va="center", fontsize=9, color="white")
     ax.plot([film_x, film_x], [md_top, body_top], color="#00a0a0", lw=1.4, ls=(0, (4, 2)))
-    ax.text(film_x - 2, body_top - 4, "film plane", fontsize=8, color="#008080", ha="right")
+    ax.text(body_x0 - 2, body_top - 4, "film plane", fontsize=8, color="#008080", ha="right")
 
     ax.add_patch(Rectangle((flange, AXIS_Z - 35.15), lens_front - flange, 70.3, fc="#3a3a3a", ec="black", lw=LW))
     ax.text((flange + lens_front) / 2, AXIS_Z - 12, "FD 100 mm f/4 Macro\n(70.3 dia x 95 long)", ha="center", va="center", fontsize=8, color="white")
@@ -160,9 +162,10 @@ def bench_layout():
 
     ax.add_patch(Rectangle((screen_x, AXIS_Z - PANEL_H / 2), 8.7, PANEL_H, fc="#caa52a", ec="black", lw=LW))
     ax.add_patch(Rectangle((screen_x + 8.7, PLATE_BOT), PLATE_T, PLATE_TOP - PLATE_BOT, fc="#f2c14e", ec="black", lw=LW))
+    ax.add_patch(Rectangle((screen_x + 8.7, 0), PLATE_T, SKIRT_TOP, fc="#f2c14e", ec="black", lw=LW))
     ax.add_patch(Rectangle((screen_x + 8.7 + PLATE_T, 0), BASE_LEN, BASE_T, fc="#f2c14e", ec="black", lw=LW))
     ax.add_patch(Polygon([(screen_x + 8.7 + PLATE_T, BASE_T), (screen_x + 8.7 + PLATE_T + 44, BASE_T),
-                          (screen_x + 8.7 + PLATE_T, BASE_T + 40)], closed=True, fc="#f2c14e", ec="black", lw=0.6))
+                          (screen_x + 8.7 + PLATE_T, GUSSET_TOP)], closed=True, fc="#f2c14e", ec="black", lw=0.6))
     ax.annotate("carrier plate + base bracket\n(Waveshare 16103 on front face)",
                 xy=(screen_x + 8.7 + PLATE_T / 2, PLATE_TOP - 4),
                 xytext=(screen_x - 10, PLATE_TOP + 22), fontsize=8, ha="center",
@@ -231,7 +234,8 @@ def bench_layout():
     dim_v(ax, -CROP_W / 2, CROP_W / 2, xr + 20, "3:2 crop 103.0", off=1.5, fs=8, ext_from=screen_x)
     dim_v(ax, -half, half, rail_x0 + 16, "rail centres 60 (DESIGN)", off=-1.5, fs=8, ext_from=rail_x0)
     ax.set_xlim(rail_x0 - 30, xr + 46)
-    ax.set_ylim(-sw / 2 - 12, sw / 2 + 10)
+    # wide enough for the camera body (157) and the carrier plate (164.4)
+    ax.set_ylim(-PLATE_W / 2 - 10, PLATE_W / 2 + 6)
 
     notes = (
         "Notes:\n"
@@ -263,8 +267,15 @@ def carrier_drawing():
     top = PLATE_TOP - AXIS_Z
     bot = PLATE_BOT - AXIS_Z
 
+    # skirt: the plate continued down to the rail top over the base width (with base)
+    ax.add_patch(Rectangle((-BASE_W / 2, -AXIS_Z), BASE_W, SKIRT_TOP, fc="#fff4cf", ec="black", lw=LW))
     ax.add_patch(FancyBboxPatch((-PLATE_W / 2 + 4, bot + 4), PLATE_W - 8, top - bot - 8,
                                 boxstyle="round,pad=4", fc="#fff4cf", ec="black", lw=LW))
+    ax.plot([-BASE_W / 2 + 0.4, BASE_W / 2 - 0.4], [bot, bot], color="#fff4cf", lw=1.6)
+    # gussets behind the plate (hidden)
+    for s in (-1, 1):
+        for gy in (RAIL_SPACING / 2 + 14 - 2, RAIL_SPACING / 2 + 14 + 2):
+            ax.plot([s * gy, s * gy], [-AXIS_Z + BASE_T, GUSSET_TOP - AXIS_Z], color=HID, lw=0.6, ls=(0, (4, 2)))
     # base bracket behind
     ax.plot([-BASE_W / 2, BASE_W / 2], [-AXIS_Z, -AXIS_Z], color=HID, lw=0.7, ls=(0, (5, 3)))
     ax.plot([-BASE_W / 2, BASE_W / 2], [-AXIS_Z + BASE_T, -AXIS_Z + BASE_T], color=HID, lw=0.7, ls=(0, (5, 3)))
@@ -298,16 +309,22 @@ def carrier_drawing():
                                fc="none", ec=HID, lw=0.7, ls=(0, (4, 2))))
     ax.annotate("relief pockets behind panel (dashed):\nHDMI 3.0 deep, audio 1.6 deep",
                 xy=((AUDIO_BOX[0] + AUDIO_BOX[1]) / 2, AUDIO_BOX[2] - 0.6),
-                xytext=(62, bot - 12), fontsize=7.5, color=HID, ha="left", va="top",
+                xytext=(BASE_W / 2 + 6, bot - 3), fontsize=7.5, color=HID, ha="left", va="top",
                 arrowprops=dict(arrowstyle="->", color=HID, lw=0.6))
 
     # bottom cable notches
     notch_top = PCB_BOTTOM + 1.0
     for c, lab in ((USB_BOTTOM, "USB"), (HDMI_X, "HDMI"), (AUDIO_X, "AUDIO")):
         x0, x1 = c[0] - 3, c[1] + 3
-        ax.add_patch(Rectangle((x0, bot), x1 - x0, notch_top - bot, fc="white", ec="black", lw=0.8))
+        nb = -AXIS_Z + BASE_T  # with base: through the skirt down to the base top
+        ax.add_patch(Rectangle((x0, nb), x1 - x0, notch_top - nb, fc="white", ec="black", lw=0.8))
         ax.text((x0 + x1) / 2, bot + 2.5, lab, ha="center", va="bottom", fontsize=6.5, rotation=90)
-    ax.text(46, bot - 3, "bottom cable notches", ha="center", va="top", fontsize=8)
+    ax.annotate("bottom cable notches, through\nthe skirt down to the base top",
+                xy=(USB_BOTTOM[1] + 3, -AXIS_Z + 12), xytext=(BASE_W / 2 + 6, -AXIS_Z + 9), fontsize=7.5,
+                ha="left", va="center", arrowprops=dict(arrowstyle="->", color="black", lw=0.6))
+    ax.text(0, -AXIS_Z - 6, "skirt: the plate continues down to the rail top over the base width (%.0f); "
+            "gussets behind it (dashed) reach %.0f above the plate bottom" % (BASE_W, GUSSET_TOP - PLATE_BOT),
+            ha="center", va="top", fontsize=7.5)
 
     # side cable window (front-view left edge)
     wz0, wz1 = USB_SIDE_Z[0] - 3, USB_SIDE_Z[1] + 3
@@ -329,7 +346,6 @@ def carrier_drawing():
     # dimensions
     dim_h(ax, -PANEL_W / 2, PANEL_W / 2, top + 7, "module outline 140.40", ext_from=PANEL_H / 2)
     dim_h(ax, -PLATE_W / 2, PLATE_W / 2, top + 16, "carrier plate %.1f" % PLATE_W, ext_from=top)
-    dim_h(ax, -CROP_W / 2, CROP_W / 2, bot - 9, "3:2 crop 103.0", off=-1.2, ext_from=-CROP_H / 2)
     dim_v(ax, -PANEL_H / 2, PANEL_H / 2, PLATE_W / 2 + 8, "module 74.76", ext_from=PANEL_W / 2)
     dim_v(ax, bot, top, PLATE_W / 2 + 20, "plate %.1f" % (top - bot), ext_from=PLATE_W / 2)
     dim_v(ax, -AXIS_Z, 0, -PLATE_W / 2 - 34, "centre above rail top = %.0f (placeholder)" % AXIS_Z, off=-2, fs=8,
@@ -340,7 +356,7 @@ def carrier_drawing():
                 arrowprops=dict(arrowstyle="->", color="black", lw=0.6))
 
     ax.set_xlim(-PLATE_W / 2 - 46, PLATE_W / 2 + 34)
-    ax.set_ylim(-AXIS_Z - 8, top + 38)
+    ax.set_ylim(-AXIS_Z - 16, top + 38)
 
     # ---------------- side section ----------------
     ax = fig.add_axes([0.60, 0.47, 0.39, 0.43])

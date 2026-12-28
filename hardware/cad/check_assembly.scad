@@ -96,6 +96,22 @@ clamp_lug_x0 = clamp_od / 2 - 1.0;
 clamp_lug_x1 = clamp_od / 2 + clamp_screw_offset + 4.0;
 clamp_screw_x = clamp_od / 2 + clamp_screw_offset;
 
+// rails, M5 rail bolts in the carrier base slots (ISO 4762 head d 8.5 x 5 at both slot ends,
+// shank through the slot) and a hex-key access column above each head
+carrier_base_w = rail_center_spacing + rail_size + 2 * carrier_base_extra_y;
+module rails_and_rail_bolts() {
+  for (s = [-1, 1]) {
+    translate([-200, s * rail_center_spacing / 2 - rail_size / 2 + E, -rail_size])
+      cube([600, rail_size - 2 * E, rail_size - E]);
+    for (dx = [-m5_slot_len / 2 + m5_slot_w / 2, m5_slot_len / 2 - m5_slot_w / 2])
+      translate([carrier_plate_t + carrier_base_len / 2 + dx, s * rail_center_spacing / 2, 0]) {
+        translate([0, 0, -6]) cylinder(h = 6 + carrier_base_t, d = 5.0 - 2 * E);
+        translate([0, 0, carrier_base_t + E]) cylinder(h = 5.0, d = 8.5);
+        translate([0, 0, carrier_base_t + 5.0]) cylinder(h = 250, d = 8.5);
+      }
+  }
+}
+
 // sled: M5 button head (ISO 7380 d 9.5 x 2.75) seated in each counterbore
 sled_m5_pts = [for (s = [-1, 1], x = [sled_lip_t + 12, sled_len - 12]) [x, s * rail_center_spacing / 2]];
 
@@ -104,6 +120,8 @@ if (check == "clash_collar_panel") intersection() { collar_bench(); panel_env();
 else if (check == "clash_collar_carrier") intersection() { translate([-E, 0, 0]) collar_bench(); carrier(include_base = true); }
 else if (check == "clash_collar_carrier_nobase") intersection() { translate([-E, 0, 0]) collar_bench(); carrier(include_base = false); }
 else if (check == "clash_carrier_panel") intersection() { carrier(include_base = false); panel_env(); }
+else if (check == "clash_carrier_base_panel") intersection() { carrier(include_base = true); panel_env(); }
+else if (check == "clash_carrier_rails") intersection() { carrier(include_base = true); rails_and_rail_bolts(); }
 else if (check == "clash_carrier_tilt") intersection() { carrier(include_base = false); translate([E, 0, 0]) kin_tilt(); }
 else if (check == "clash_tilt_base") intersection() { kin_tilt(); kin_base(); }
 else if (check == "clash_carrier_base") intersection() { carrier(include_base = false); kin_base(); }

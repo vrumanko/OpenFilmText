@@ -27,7 +27,8 @@
 //
 // Print: matte black PETG/PLA, plate-side (pocket) face down, 0.2 mm layers, 3+ perimeters.
 // SUPPORTS REQUIRED inside the panel pocket only (its 2.4 mm front-wall ceiling spans
-// 142 x 76 mm): use tree/organic supports "touching build plate", none elsewhere.
+// 142 x 76 mm): use tree/organic supports "touching build plate", none elsewhere. The raised
+// front lip has a 45 degree chamfer underneath, so it needs no support.
 //   openscad -o stl/light_shroud_collar.stl light_shroud_collar.scad
 
 include <params.scad>
@@ -60,6 +61,14 @@ module collar() {
             rrect(tube_w, tube_h, 2);
             offset(delta = -1.6) rrect(tube_w, tube_h, 2);
           }
+      // 45 degree chamfer under the raised lip: the step grows out of the baffle wall, so no
+      // horizontal overhang is left outside the panel pocket in the print orientation
+      hull() {
+        translate([0, 0, z_front + collar_depth - collar_lip_raise])
+          linear_extrude(0.01) rrect(tube_w - 0.02, tube_h - 0.02, 2);
+        translate([0, 0, z_front + collar_depth - 0.01])
+          linear_extrude(0.01) rrect(tube_w + 2 * collar_lip_raise, tube_h + 2 * collar_lip_raise, 2 + collar_lip_raise);
+      }
       // ... and is raised collar_lip_raise radially beyond the baffle on every side, forming
       // the retention step that locates the shroud sleeve (sleeve slides over the baffle only)
       translate([0, 0, z_front + collar_depth - 0.01])

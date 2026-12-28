@@ -9,9 +9,10 @@
 //       The back face is the flattest face; rear counterbores open upward.
 //     with base: flat on the FRONT locating lip (X = -lip_h), rail base foot upward.
 //       The back face cannot lie on the bed because the base and gussets are attached
-//       to it. The 2 mm front lip is the bed contact, so the plate front face is
-//       2 mm above the bed: that face is an unsupported overhang. No axis-aligned
-//       orientation of the carrier with its base is fully support-free.
+//       to it. The 2 mm front lip is the bed contact, so the plate (and skirt) front face
+//       is 2 mm above the bed: that face needs low (2 mm) supports. The skirt carries the
+//       base, so no tall support is needed under it. No axis-aligned orientation of the
+//       carrier with its base is fully support-free.
 //   print_orientation = false: bench assembly coordinates.
 // Panel mounts on the FRONT face (-X), glass facing the camera (-X direction).
 // Panel is held by 8x M2.5 screws from the BACK into the panel's M2.5 standoffs.
@@ -34,6 +35,11 @@ plate_w   = panel_w + 2 * carrier_margin_x;  // along Y
 plate_top = axis_z + panel_h/2 + carrier_top_margin;
 plate_bot = axis_z - panel_h/2 - carrier_bottom_drop;
 base_w    = rail_center_spacing + rail_size + 2 * carrier_base_extra_y;
+// With the base, the plate is carried by a skirt (the plate continued down to the rail top
+// over the base width) and by two gussets that follow the plate up. Both scale with
+// camera_optical_axis_z, so the part stays one solid body for any camera height.
+gusset_h  = max(40, plate_bot - carrier_base_t + carrier_gusset_overlap);
+skirt_top = plate_bot + carrier_skirt_overlap;
 
 
 // front-view panel x -> world Y (looking from the camera toward +X, right = -Y)
@@ -62,12 +68,18 @@ module carrier(include_base = carrier_include_base) {
         // base bracket on the rails, behind the plate
         translate([carrier_plate_t - 0.01, -base_w/2, 0])
           cube([carrier_base_len, base_w, carrier_base_t]);
-        // gussets behind the plate, down onto the base bracket
+        // skirt: the plate continued down to the rail top over the base width, so the
+        // plate and the base are one body at any camera_optical_axis_z (and the base's
+        // front face is carried by the skirt in the print orientation)
+        translate([0, -base_w/2, 0])
+          cube([carrier_plate_t, base_w, skirt_top]);
+        // gussets behind the plate, down onto the base bracket; their height follows the
+        // plate so they always reach carrier_gusset_overlap up its back
         for (s = [-1, 1])
           translate([carrier_plate_t - 0.01, s * (rail_center_spacing/2 + 14) + gusset_t/2, carrier_base_t - 0.01])
             rotate([90, 0, 0])
               linear_extrude(gusset_t)
-                polygon([[0, 0], [carrier_base_len - 6, 0], [0, 40]]);
+                polygon([[0, 0], [carrier_base_len - 6, 0], [0, gusset_h]]);
       }
       // front lip locating the light-shroud collar
       front_lip();
@@ -91,10 +103,13 @@ module carrier(include_base = carrier_include_base) {
     pocket(audio_box, 1.6);
 
     // ---- cable notches on the bottom edge, under the bottom-edge connectors ----
+    // With the base they continue through the skirt down to the base top, so the plugs'
+    // cables can run down and back over the base as before.
+    notch_bot = include_base ? carrier_base_t : plate_bot - 1;
     for (c = [usb_bottom_x, hdmi_x, audio_x]) {
       y0 = wy(c[1]) - 3; y1 = wy(c[0]) + 3;
-      translate([-lip_h - 1, y0, plate_bot - 1])
-        cube([carrier_plate_t + lip_h + 2, y1 - y0, (axis_z + pcb_bottom_z + 1.0) - (plate_bot - 1)]);
+      translate([-lip_h - 1, y0, notch_bot])
+        cube([carrier_plate_t + lip_h + 2, y1 - y0, (axis_z + pcb_bottom_z + 1.0) - notch_bot]);
     }
     // side cable window for the second Micro-USB (front-view left edge)  // VERIFY ON UNIT
     translate([-lip_h - 1, wy(usb_side_x[0]), axis_z + usb_side_z[0] - 3])
@@ -150,4 +165,5 @@ carrier_print();
 
 echo(str("Optical axis height above rail top = ", optical_axis_above_rail, " mm"));
 echo(str("Carrier plate bottom/top = ", plate_bot, " / ", plate_top, " mm"));
+echo(str("With base: skirt up to Z = ", skirt_top, " mm, gussets up to Z = ", carrier_base_t + gusset_h, " mm"));
 echo(str("M2.5x4 penetration into standoff = ", m25_screw_max - clamp_web_t, " mm"));

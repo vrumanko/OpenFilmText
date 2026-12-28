@@ -11,6 +11,11 @@ in bench coordinates) and checks their volumes:
 and checks the fastener stack-ups (screw lengths, thread engagement, adjuster tip travel)
 with the values from params.scad.
 
+It also checks that every exported STL in hardware/cad/stl/ is ONE connected body (a part
+that falls apart into separate shells cannot be printed as one piece), and repeats the
+carrier-with-base checks at a tall camera height (camera_optical_axis_z = TALL_AXIS_Z) on a
+temporary copy of the sources, where the carrier must also export as one body.
+
 Usage (from the repository root or from hardware/cad):
   python3 hardware/cad/check_assembly.py [--openscad openscad]
 
@@ -20,9 +25,11 @@ SPDX-License-Identifier: CERN-OHL-S-2.0
 Copyright (c) 2026 Vladimir Rumanko / BLUEGEM
 """
 import argparse
+import glob
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,6 +41,49 @@ from check_stl_sync import read_stl  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCAD = os.path.join(HERE, "check_assembly.scad")
 EPS_VOL = 0.05  # mm^3: anything below counts as "no overlap"
+STL_DIR = os.path.join(HERE, "stl")
+TALL_AXIS_Z = 110.0  # mm: tall camera / focusing-rail setup checked besides the default
+
+
+def stl_components(path):
+    """Number of separate bodies in a mesh: triangles sharing a vertex are connected."""
+    parent = {}
+
+    def find(x):
+        root = x
+        while parent.setdefault(root, root) != root:
+            root = parent[root]
+        while parent[x] != root:
+            parent[x], x = root, parent[x]
+        return root
+
+    for tri in read_stl(path):
+        keys = [tuple(round(c, 4) for c in v) for v in tri]
+        a = find(keys[0])
+        for k in keys[1:]:
+            b = find(k)
+            if a != b:
+                parent[b] = a
+    return len({find(k) for k in list(parent)})
+
+
+def tall_copy(out_dir, axis_z):
+    """Copy the .scad sources with camera_optical_axis_z replaced (used files keep their own
+    globals, so a -D override on the probe file alone would not move the carrier)."""
+    dst = os.path.join(out_dir, f"tall_{axis_z:g}")
+    os.makedirs(dst, exist_ok=True)
+    for src in glob.glob(os.path.join(HERE, "*.scad")):
+        shutil.copy(src, dst)
+    pfile = os.path.join(dst, "params.scad")
+    with open(pfile) as fh:
+        text = fh.read()
+    text, n = re.subn(r"^camera_optical_axis_z\s*=\s*[-0-9.]+;", f"camera_optical_axis_z = {axis_z};",
+                      text, count=1, flags=re.M)
+    if n != 1:
+        raise SystemExit("could not set camera_optical_axis_z in the params.scad copy")
+    with open(pfile, "w") as fh:
+        fh.write(text)
+    return dst
 
 
 def stl_volume(path):
@@ -47,12 +97,12 @@ def stl_volume(path):
     return abs(vol)
 
 
-def render(openscad, out_dir, name, defines):
+def render(openscad, out_dir, name, defines, scad=SCAD):
     out = os.path.join(out_dir, name + ".stl")
     cmd = [openscad, "-o", out]
     for k, v in defines.items():
         cmd += ["-D", f"{k}={v}"]
-    cmd.append(SCAD)
+    cmd.append(scad)
     proc = subprocess.run(cmd, capture_output=True, text=True)
     log = (proc.stdout or "") + (proc.stderr or "")
     empty = "top level object is empty" in log.lower() or "no top level geometry" in log.lower()
@@ -160,6 +210,8 @@ def main():
         ("collar vs carrier with base (front lip register)", "clash_collar_carrier"),
         ("collar vs carrier without base", "clash_collar_carrier_nobase"),
         ("carrier vs panel rear parts (relief pockets)", "clash_carrier_panel"),
+        ("carrier with base vs panel rear parts", "clash_carrier_base_panel"),
+        ("carrier with base vs rails, M5 rail bolts and key access", "clash_carrier_rails"),
         ("carrier vs tilting plate", "clash_carrier_tilt"),
         ("tilting plate vs fixed base", "clash_tilt_base"),
         ("carrier vs fixed base", "clash_carrier_base"),
@@ -193,12 +245,36 @@ def main():
     probes.append(("clamp nut trap backed by the -Y lug", "solid_clamp_nut_backing", {}, "solid",
                    ring(7.0, m3c + 0.2, p["clamp_lug_t"] - p["m3_nut_trap_depth"] - 0.1)))
 
+    # carrier with base at a tall camera height, on a copy of the sources
+    tall_dir = tall_copy(out_dir, TALL_AXIS_Z)
+    tall_scad = os.path.join(tall_dir, "check_assembly.scad")
+    for label, chk in (("collar vs carrier with base (front lip register)", "clash_collar_carrier"),
+                       ("M3 x 20 collar bolts + nuts through collar/carrier with base", "clash_collar_bolts_base"),
+                       ("carrier with base vs panel rear parts", "clash_carrier_base_panel"),
+                       ("carrier with base vs rails, M5 rail bolts and key access", "clash_carrier_rails")):
+        probes.append((f"{label} @ camera_optical_axis_z {TALL_AXIS_Z:g}", chk, {"_scad": tall_scad}, "clash", 0.0))
+
     def run(i_probe):
         i, (label, chk, extra, kind, exp) = i_probe
         defines = {"check": f'"{chk}"'}
-        defines.update({k: str(v) for k, v in extra.items()})
-        vol, err = render(args.openscad, out_dir, f"{i:02d}_{chk}", defines)
+        defines.update({k: str(v) for k, v in extra.items() if not k.startswith("_")})
+        vol, err = render(args.openscad, out_dir, f"{i:02d}_{chk}", defines, extra.get("_scad", SCAD))
         return label, kind, exp, vol, err
+
+    # ---------------------------------------------------------------- one body per part
+    for path in sorted(glob.glob(os.path.join(STL_DIR, "*.stl"))):
+        n = stl_components(path)
+        ok(f"{os.path.basename(path)} is one connected body", n == 1, f"{n} body(ies)")
+    tall_stl = os.path.join(out_dir, "carrier_tall.stl")
+    proc = subprocess.run([args.openscad, "-o", tall_stl, os.path.join(tall_dir, "waveshare_16103_carrier.scad")],
+                          capture_output=True, text=True)
+    if proc.returncode != 0 or not os.path.exists(tall_stl):
+        ok(f"carrier with base @ camera_optical_axis_z {TALL_AXIS_Z:g} is one body", False,
+           "openscad: " + (proc.stderr.strip().splitlines() or ["failed"])[-1])
+    else:
+        n = stl_components(tall_stl)
+        ok(f"carrier with base @ camera_optical_axis_z {TALL_AXIS_Z:g} is one connected body", n == 1,
+           f"{n} body(ies)")
 
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
         for label, kind, exp, vol, err in ex.map(run, enumerate(probes)):
