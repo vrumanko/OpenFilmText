@@ -386,8 +386,10 @@ def carrier_drawing():
 
     ax.annotate("M2.5 x 4 screw (max)\nhead recessed in counterbore", xy=(CLAMP_WEB + 1.0, hz + 2.3),
                 xytext=(10, hz + 8), fontsize=8, arrowprops=dict(arrowstyle="->", color="black", lw=0.6))
-    ax.annotate("standoff on panel PCB", xy=(-1.2, hz - STANDOFF_OD / 2),
-                xytext=(-9, hz - 12), fontsize=8, arrowprops=dict(arrowstyle="->", color="black", lw=0.6))
+    # label left of the panel (camera side), clear of the glass/PCB/plate outlines
+    ax.annotate("standoff on\npanel PCB", xy=(-1.2, hz - STANDOFF_OD / 2),
+                xytext=(-12.5, hz - 9), ha="right", va="center", fontsize=8,
+                arrowprops=dict(arrowstyle="->", color="black", lw=0.6))
 
     dim_h(ax, 0, PLATE_T, z1 + 3, "plate 5.0", fs=8, ext_from=z1)
     dim_h(ax, 0, CLAMP_WEB, z0 - 4, "", ext_from=z0)
