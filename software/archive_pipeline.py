@@ -20,6 +20,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,7 @@ PILLAR = (CANVAS[0] - ACTIVE_W) // 2
 COLORS = rf.COLORS
 TEXT_SUFFIXES = {".txt", ".md"}
 STATE_NAME = "sequencer_state.json"
+DEFAULT_FILM_CAPACITY = 36  # exposures on a standard 35 mm cassette
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -326,10 +328,13 @@ def roll_state(roll_dir: Path, mode: str, backend: str = "dry-run",
     """Return (status, completed count): 'none', 'partial', 'complete',
     'exhausted' or 'foreign'.
 
-    'exhausted': the film is full (every --max-frames release used) but the
-    state lists unshot_frames, left over after an interrupted exposure.
-    Nothing more can be shot on that roll. On a hardware backend, progress
-    recorded by a dry run counts as 'none': nothing of it is on film.
+    'exhausted': the film is full (every release of the film capacity used)
+    but frames of the manifest are still missing, e.g. after an interrupted
+    exposure. Nothing more can be shot on that roll; roll_missing_frames()
+    lists the frames that are not on film. max_frames is the film capacity
+    the pipeline passes to the sequencer; without it, the max_frames recorded
+    in the state is used. On a hardware backend, progress recorded by a dry
+    run counts as 'none': nothing of it is on film.
     """
     state = roll_dir / STATE_NAME
     if not state.is_file() or state.stat().st_size == 0:
@@ -347,18 +352,37 @@ def roll_state(roll_dir: Path, mode: str, backend: str = "dry-run",
     frames = len(json.loads(manifest.read_text(encoding="utf-8"))["frames"])
     if len(completed) >= frames:
         return "complete", len(completed)
-    limit = data.get("max_frames") if isinstance(data.get("max_frames"), int) else max_frames
+    limit = max_frames
+    if limit is None and isinstance(data.get("max_frames"), int):
+        limit = data["max_frames"]
     try:
         used = int(data.get("shutter_releases") or 0)
     except (TypeError, ValueError):
         used = 0
-    if roll_unshot_frames(data) and limit is not None and used >= limit:
+    if limit is not None and used >= limit:
+        # No release left but frames missing: whether or not the sequencer
+        # got as far as writing unshot_frames, nothing more fits on this film.
         return "exhausted", len(completed)
     return "partial", len(completed)
 
 
+def roll_missing_frames(roll_dir: Path, data: dict | None = None) -> list[int]:
+    """Every manifest frame of roll_dir that is not in completed_frames.
+
+    This is the authoritative list of frames that are not on film. Do not use
+    unshot_frames for this: it lists only the frames postponed when a run
+    started, not a frame interrupted later in that run."""
+    if data is None:
+        data = seqmod.read_state(roll_dir / STATE_NAME)
+    done = {f for f in (data.get("completed_frames") or []) if isinstance(f, int)}
+    manifest = json.loads((roll_dir / "manifest.json").read_text(encoding="utf-8"))
+    return sorted(f["index"] for f in manifest["frames"] if f["index"] not in done)
+
+
 def roll_unshot_frames(data: dict) -> list[int]:
-    """Frame numbers a sequencer state records as left unshot (roll full)."""
+    """Frame numbers a sequencer state records as postponed (roll full).
+
+    Incomplete on its own; use roll_missing_frames() for what is not on film."""
     unshot = data.get("unshot_frames") if isinstance(data, dict) else None
     if not isinstance(unshot, list):
         return []
@@ -370,6 +394,7 @@ def render_key(**fields) -> str:
 
 
 ROLL_DIR_RE = re.compile(r"^roll_\d+$")
+FRAME_FILE_RE = re.compile(r"^frame_\d{4}\.(png|txt)$")
 ROLL_FILE_RE = re.compile(
     r"^(frame_\d{4}\.(png|txt)|manifest\.json|sequencer_state\.json(\.tmp)?|run_log\.jsonl?)$")
 
@@ -406,23 +431,36 @@ def owned_roll_dirs(out: Path, index: dict | None) -> list[Path]:
 
 def roll_dir_blocker(d: Path) -> str | None:
     """Why --overwrite must not delete roll folder d, or None if it is safe:
-    it holds files the pipeline did not write (scans, notes, ...), or its
-    sequencer state records real (rpi/gpio) shooting progress."""
+    it holds files the pipeline did not write (scans, notes, frame files the
+    manifest does not list, ...), or its sequencer state records real
+    shooting progress, cannot be read, or lists progress without saying which
+    backend shot it (state written by a version before backends were recorded)."""
     listed: set[str] = set()
+    have_manifest = False
     manifest = d / "manifest.json"
     if manifest.is_file():
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
-            for fr in data.get("frames") or []:
+            frames = data.get("frames") or []
+            for fr in frames:
                 if isinstance(fr, dict):
                     for k in ("file", "text_file"):
                         if isinstance(fr.get(k), str):
                             listed.add(fr[k])
+            have_manifest = isinstance(frames, list) and bool(listed)
         except (OSError, ValueError, AttributeError):
             pass
+
+    def pipeline_file(name: str) -> bool:
+        if name in listed:
+            return True
+        if not ROLL_FILE_RE.match(name):
+            return False
+        # With a readable manifest, a frame_NNNN file must be one it lists.
+        return not (have_manifest and FRAME_FILE_RE.match(name))
+
     foreign = sorted(f.name + ("/" if f.is_dir() else "") for f in d.iterdir()
-                     if f.is_symlink() or not f.is_file()
-                     or not (ROLL_FILE_RE.match(f.name) or f.name in listed))
+                     if f.is_symlink() or not f.is_file() or not pipeline_file(f.name))
     if foreign:
         shown = ", ".join(foreign[:5]) + (" ..." if len(foreign) > 5 else "")
         return (f"{d} holds files the pipeline did not write ({shown}). Move or back up these files "
@@ -431,14 +469,21 @@ def roll_dir_blocker(d: Path) -> str | None:
     if state.is_file() and state.stat().st_size:
         try:
             data = seqmod.read_state(state)
-        except ValueError:
-            data = {}
-        if not seqmod.is_dry_run_state(data) and data.get("backend") is not None:
+        except ValueError as exc:
+            return (f"{state} cannot be read ({exc}); it may record shooting progress of film that is "
+                    "already exposed. Check that roll, then back up or remove the state file manually "
+                    "and re-run with --overwrite")
+        if not seqmod.is_dry_run_state(data):
             done = data.get("completed_frames") or []
             try:
                 releases = int(data.get("shutter_releases") or 0)
             except (TypeError, ValueError):
                 releases = 0
+            if (done or releases > 0) and data.get("backend") is None:
+                return (f"{state} records shooting progress ({len(done) if isinstance(done, list) else '?'} "
+                        f"completed frame(s), {releases} shutter release(s)) but not which backend shot it "
+                        "(written by an older version), so it may be real film. Check that roll, then back "
+                        "up or remove the state file manually and re-run with --overwrite")
             if done or releases > 0:
                 return (f"{state} records real shooting progress on --backend {data.get('backend')} "
                         f"({len(done)} completed frame(s), {releases} shutter release(s)); that roll is "
@@ -489,7 +534,12 @@ def parse_args(argv=None):
     p.add_argument("--overwrite", action="store_true",
                    help="delete roll folders of a different earlier render in --out-dir")
     p.add_argument("--frames-per-roll", type=int, default=36,
-                   help="frames per roll including the cover; also passed to sequencer.py as --max-frames")
+                   help="frames rendered per roll, including the cover (use fewer than --film-capacity "
+                        "to keep spare releases for interrupted exposures)")
+    p.add_argument("--film-capacity", type=int, default=None,
+                   help="exposures the film holds (shutter releases incl. leader frames), passed to "
+                        "sequencer.py as --max-frames; must be >= --frames-per-roll. Default: the value "
+                        "recorded when this archive was rendered, else 36 (or --frames-per-roll if larger)")
     p.add_argument("--color", choices=["white", "green"], default="white")
     p.add_argument("--exposure-s", type=float, default=1.0)
     p.add_argument("--font")
@@ -516,6 +566,11 @@ def main(argv=None) -> int:
         return 2
     if args.resume and args.new_state:
         print("error: --resume and --new-state cannot be combined", file=sys.stderr)
+        return 2
+    if args.film_capacity is not None and (args.film_capacity < 1
+                                           or args.film_capacity < args.frames_per_roll):
+        print(f"error: --film-capacity must be a positive number of exposures >= --frames-per-roll "
+              f"({args.frames_per_roll}); got {args.film_capacity}", file=sys.stderr)
         return 2
     if args.time_scale is not None and (not math.isfinite(args.time_scale) or args.time_scale < 0):
         print("error: --time-scale must be a finite number >= 0", file=sys.stderr)
@@ -577,6 +632,25 @@ def main(argv=None) -> int:
     key = render_key(archive_sha256=archive_hash, frames_per_roll=args.frames_per_roll, font=font_name,
                      font_size=args.font_size, color=args.color, exposure_s=args.exposure_s,
                      mode=args.mode, title=args.title)
+    capacity_note = None
+    film_capacity = args.film_capacity
+    if film_capacity is None:
+        old_index = _read_index(out / "archive_index.json") if (out / "archive_index.json").is_file() else None
+        recorded = (old_index or {}).get("film_capacity")
+        same_render = bool(old_index) and old_index.get("render_key") == key
+        if same_render and isinstance(recorded, int) and not isinstance(recorded, bool) \
+                and recorded >= args.frames_per_roll:
+            film_capacity = recorded
+        else:
+            film_capacity = max(DEFAULT_FILM_CAPACITY, args.frames_per_roll)
+            if same_render:
+                capacity_note = (f"note: this archive was rendered by an older version that recorded no film "
+                                 f"capacity; assuming {film_capacity} exposures per film (set --film-capacity "
+                                 "if your film holds a different number)")
+            elif args.frames_per_roll > DEFAULT_FILM_CAPACITY:
+                capacity_note = (f"note: --frames-per-roll {args.frames_per_roll} is more than "
+                                 f"{DEFAULT_FILM_CAPACITY}; assuming film for {film_capacity} exposures with "
+                                 "no spare release (set --film-capacity)")
     try:
         problem = prepare_out_dir(out, key, args.overwrite)
         if problem is None:
@@ -599,6 +673,7 @@ def main(argv=None) -> int:
         "font_size": args.font_size,
         "color": args.color,
         "frames_per_roll": args.frames_per_roll,
+        "film_capacity": film_capacity,
         "total_rolls": total_rolls,
         "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "files": [{"file": n, "sha256": sha256_bytes(p.read_bytes())} for p, n in zip(files, names)],
@@ -663,6 +738,7 @@ def main(argv=None) -> int:
             "mode": args.mode,
             "archive_sha256": archive_hash,
             "frames_per_roll": args.frames_per_roll,
+            "film_capacity": film_capacity,
             "frames": manifest_frames,
         }
         (roll_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -678,6 +754,9 @@ def main(argv=None) -> int:
     print(f"archive: {len(files)} file(s), {len(content)} content frame(s), {total_rolls} roll(s) -> {out}")
     print(f"font: {font_name}")
     print(f"archive sha256: {archive_hash}")
+    print(f"film capacity: {film_capacity} exposures per roll ({film_capacity - args.frames_per_roll} spare)")
+    if capacity_note:
+        print(capacity_note, file=sys.stderr)
 
     if not args.run_sequencer:
         return 0
@@ -687,16 +766,16 @@ def main(argv=None) -> int:
     if args.resume and selected is None:
         for roll_no in range(1, total_rolls + 1):
             roll_dir = out / f"roll_{roll_no:02d}"
-            status, _done = roll_state(roll_dir, args.mode, args.backend, args.frames_per_roll)
+            status, _done = roll_state(roll_dir, args.mode, args.backend, film_capacity)
             if status == "foreign":
                 print(f"error: roll {roll_no:02d} has a sequencer state from different content or "
                       "settings; refusing to resume", file=sys.stderr)
                 return 2
             if status == "exhausted":
-                unshot = roll_unshot_frames(seqmod.read_state(roll_dir / STATE_NAME))
-                exhausted.append((roll_no, unshot))
-                print(f"warning: roll {roll_no:02d} is full (all {args.frames_per_roll} releases used); "
-                      f"frame(s) {seqmod.format_frames(unshot)} were never shot. Skipping it; see "
+                missing = roll_missing_frames(roll_dir)
+                exhausted.append((roll_no, missing))
+                print(f"warning: roll {roll_no:02d} is full (all {film_capacity} releases used); "
+                      f"frame(s) {seqmod.format_frames(missing)} were never shot. Skipping it; see "
                       "'Leftover frames' in software/README.md to shoot them on a fresh roll",
                       file=sys.stderr)
                 continue
@@ -706,7 +785,7 @@ def main(argv=None) -> int:
         if selected is None:
             if exhausted:
                 print("all rolls finished, but some frames were never shot:", file=sys.stderr)
-                print_unshot_summary(out, exhausted)
+                print_unshot_summary(out, exhausted, film_capacity)
                 return 3
             print("all rolls already completed")
             return 0
@@ -723,7 +802,7 @@ def main(argv=None) -> int:
         "--backend", args.backend,
         "--state-file", str(roll_dir / STATE_NAME),
         "--mode", args.mode,
-        "--max-frames", str(args.frames_per_roll),
+        "--max-frames", str(film_capacity),
     ]
     if args.time_scale is not None:
         cmd += ["--time-scale", str(args.time_scale)]
@@ -731,24 +810,45 @@ def main(argv=None) -> int:
         cmd.append("--resume")
     if args.new_state:
         cmd.append("--new-state")
-    print("sequencer:", " ".join(cmd))
+    print("sequencer:", shlex.join(cmd))
     sys.stdout.flush()
     proc = subprocess.run(cmd)
     if exhausted:
-        print_unshot_summary(out, exhausted)
+        print_unshot_summary(out, exhausted, film_capacity)
     return proc.returncode
 
 
-def print_unshot_summary(out: Path, exhausted: list[tuple[int, list[int]]]) -> None:
-    print("unshot frames on full rolls (shoot them on a fresh roll of film):", file=sys.stderr)
-    for roll_no, unshot in exhausted:
-        roll_dir = out / f"roll_{roll_no:02d}"
-        first = unshot[0] if unshot else 1
-        print(f"  roll {roll_no:02d}: frame(s) {seqmod.format_frames(unshot)} -> "
-              f"python software/sequencer/sequencer.py --manifest {roll_dir / 'manifest.json'} "
-              f"--start-frame {first} --state-file {out / f'leftover_roll_{roll_no:02d}_state.json'} "
-              "--new-state --backend rpi", file=sys.stderr)
+def recovery_command(out: Path, roll_no: int, missing: list[int], film_capacity: int | None = None,
+                     backend: str = "rpi") -> list[str]:
+    """sequencer.py command that shoots exactly the missing frames of a roll on a
+    fresh film, with its own new state file. --start-frame when the missing
+    frames run to the end of the manifest, otherwise an explicit --frames list."""
+    roll_dir = out / f"roll_{roll_no:02d}"
+    manifest = roll_dir / "manifest.json"
+    cmd = ["python", "software/sequencer/sequencer.py", "--manifest", str(manifest)]
+    try:
+        indices = sorted(f["index"] for f in json.loads(manifest.read_text(encoding="utf-8"))["frames"])
+    except (OSError, ValueError, KeyError, TypeError):
+        indices = []
+    first = missing[0] if missing else 1
+    if indices and missing == [i for i in indices if i >= first]:
+        cmd += ["--start-frame", str(first)]
+    else:
+        cmd += ["--frames", seqmod.format_frames(missing).replace(" ", "")]
+    cmd += ["--state-file", str(out / f"leftover_roll_{roll_no:02d}_state.json"), "--new-state",
+            "--backend", backend]
+    if film_capacity is not None:
+        cmd += ["--max-frames", str(film_capacity)]
+    return cmd
 
+
+def print_unshot_summary(out: Path, exhausted: list[tuple[int, list[int]]],
+                         film_capacity: int | None = None) -> None:
+    print("unshot frames on full rolls (shoot them on a fresh roll of film):", file=sys.stderr)
+    for roll_no, missing in exhausted:
+        cmd = recovery_command(out, roll_no, missing, film_capacity)
+        print(f"  roll {roll_no:02d}: frame(s) {seqmod.format_frames(missing)} -> {shlex.join(cmd)}",
+              file=sys.stderr)
 
 if __name__ == "__main__":
     sys.exit(main())

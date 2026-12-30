@@ -155,7 +155,13 @@ def load_font(path: str | None, size: int):
     for cand in candidates:
         try:
             return ImageFont.truetype(cand, size), cand
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            if path and cand == path and path not in _FONT_WARNED:
+                # The file exists but is not a usable font (empty, damaged,
+                # not TrueType/OpenType): say so instead of silently using another.
+                _FONT_WARNED.add(path)
+                print(f"warning: font '{path}' cannot be loaded ({exc}); falling back to a system "
+                      "monospace font", file=sys.stderr)
             continue
     try:
         font = ImageFont.load_default(size=size)  # Pillow >= 10.1
@@ -427,6 +433,12 @@ class TileArea:
     width_px: int = 0  # usable text width in pixels (0 = unknown: wrap by cols only)
 
 
+def is_combining_mark(ch: str) -> bool:
+    """True for a combining mark (Unicode category Mn, Mc or Me) that belongs
+    to the character before it."""
+    return bool(unicodedata.combining(ch)) or unicodedata.category(ch) in ("Mn", "Mc", "Me")
+
+
 class LineFitter:
     """Decides whether a line fits a tile: at most `cols` characters AND, when
     a font is known, a measured width of at most `width_px` pixels.
@@ -471,6 +483,16 @@ class LineFitter:
                 lo = mid
             else:
                 hi = mid - 1
+        if 0 < lo < len(s) and is_combining_mark(s[lo]):
+            # Never split a base character from its combining accents: move the
+            # break back to the start of that cluster. If the cluster alone is
+            # longer than a line (pathological input), keep the original break
+            # so wrapping still makes progress.
+            cut = lo
+            while cut > 0 and is_combining_mark(s[cut]):
+                cut -= 1
+            if cut > 0:
+                lo = cut
         if lo == 0 and s:
             ch = s[0]
             raise ValueError(

@@ -70,7 +70,7 @@ Features:
 - Corner alignment fiducials (disable with `--no-fiducials`).
 - Optional per-tile PNGs (`--tiles`) written to `<output>/tiles/`, one image per OLED module, named `frame_NNNN_tile_rRcC.png`. For `waveshare-5.5` this writes the 1620 × 1080 active region without pillarboxes.
 - Wrapping: `--wrap word` (default), `--wrap char`, or `--wrap none`.
-- Font: `--font path.ttf`; if missing, falls back to DejaVu Sans Mono / Liberation Mono / Menlo / Consolas, then to Pillow's built-in font.
+- Font: `--font path.ttf`; if that file is missing or cannot be loaded (empty or damaged), a warning is printed and the first available of JetBrains Mono, IBM Plex Mono, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono, Ubuntu Mono, FreeMono is used (also well-known font files such as Menlo on macOS and Consolas on Windows), then Pillow's built-in font.
 - `--invert` renders black text on a white (or green) background inside the active area; pillarboxes stay black.
 
 Output files: `frame_0001.png`, `frame_0002.png`, ...
@@ -130,7 +130,7 @@ IDLE -> LOAD_FRAME -> DISPLAY -> SETTLE -> EXPOSE -> ADVANCE -> (next frame or C
 - Without `--frames-dir`, use `--count N` to simulate N frames.
 - `--leader-frames N` fires the shutter N times with the display black before frame 1, so the motor drive winds past the fogged leader.
 - End-of-roll protection counts **shutter releases**: leader frames, exposed frames, and frames that were released but not completed before an abort (they are re-shot on resume). If a new run would exceed `--max-frames` (default 36), the sequencer refuses to start (exit code 3) and lists the options: split the frames over more rolls (`archive_pipeline.py --frames-per-roll`), use fewer `--leader-frames`, or raise `--max-frames` only if the film really holds more exposures.
-- **A roll filled to `--max-frames` has no spare release.** The frame that was being exposed when a run was interrupted has used up one release, so on `--resume` the last frame(s) no longer fit. The sequencer then shoots every frame that still fits, saves the checkpoint, names the frames that remain unshot (also in the state file and run log as `unshot_frames`) and exits with code 3. Shoot those frames on a new roll. To keep a reserve, render with `--frames-per-roll 35` (or fewer) for a 36-exposure film.
+- **A roll filled to `--max-frames` has no spare release.** The frame that was being exposed when a run was interrupted has used up one release, so on `--resume` the last frame(s) no longer fit. The sequencer then shoots every frame that still fits, saves the checkpoint, names the frames that remain unshot (in the state file and run log as `unshot_frames`) and exits with code 3. Shoot those frames on a new roll. `unshot_frames` lists only the frames postponed when a run starts; a frame interrupted later is not in it. The complete list of frames not on film is `remaining_frames` (written by every checkpoint), or equivalently every manifest frame that is not in `completed_frames`. To keep a reserve, render with `archive_pipeline.py --frames-per-roll 35` (or fewer); the pipeline passes the film capacity (`--film-capacity`, default 36) as `--max-frames`, so that leaves one spare release.
 - All frame files are opened and their size checked against the display **before** the shutter is touched (exit code 2 on a bad or missing frame).
 - `--bulb` (shutter-timed only) holds the shutter contact closed for `--exposure-ms` instead of pulsing it. Combining it with dark-shroud is rejected (exit code 2).
 - `--advance-last` advances after the final frame as well.
@@ -279,17 +279,21 @@ The checkpoint also records the backend (`backend`, `is_dry_run`). **A dry run n
 
 ### Leftover frames on a full roll
 
-A roll filled to `--max-frames` has no spare release, so after an interrupted exposure the last frame(s) of that roll cannot be shot on it (they are listed as `unshot_frames` in its `sequencer_state.json`). `archive_pipeline.py --resume` then **skips that roll with a warning** naming the roll and the unshot frames, and goes on with the next unfinished roll. When all other rolls are done it prints a summary of the unshot frames and exits with code 3 instead of "all rolls already completed".
+A roll whose film capacity is used up (every `--max-frames` release) while frames of its manifest are still missing is **full**: nothing more can be shot on it. This happens after interrupted exposures, each of which uses a release. `archive_pipeline.py --resume` then **skips that roll with a warning** naming the roll and the frames that are not on film, and goes on with the next unfinished roll. When all other rolls are done it prints a summary of those frames, with the exact command to shoot them, and exits with code 3 instead of "all rolls already completed".
 
-Shoot the leftover frames on a fresh roll of film with `sequencer.py --start-frame` (frames from that number to the end of the manifest) and a new, separate state file:
+The frames that are not on film are **every frame of the roll's `manifest.json` that is not in `completed_frames`** of its `sequencer_state.json` (the checkpoint also lists them as `remaining_frames`). Do not read them from `unshot_frames` alone: that field holds only the frames postponed when a run started, not a frame interrupted afterwards.
+
+Shoot the leftover frames on a fresh roll of film with a new, separate state file, using `sequencer.py --start-frame N` (frames from N to the end of the manifest) or `--frames LIST` (exactly these frames, e.g. `3,5-7`). The pipeline prints the right one, with paths quoted for the shell:
 
 ```bash
-# Roll 01 left frame 36 unshot: load a fresh roll, then
+# Roll 01 left frames 35-36 unshot: load a fresh roll, then
 python3 software/sequencer/sequencer.py --manifest output/archive/roll_01/manifest.json \
-    --start-frame 36 --state-file output/archive/leftover_roll_01_state.json --new-state --backend dry-run
+    --start-frame 35 --state-file output/archive/leftover_roll_01_state.json --new-state --backend dry-run
 ```
 
-Use `--backend rpi` on the Raspberry Pi; add `--leader-frames` as for any fresh roll. Keep that state file outside the `roll_<n>` folders. To avoid the situation altogether, render with `--frames-per-roll 35` (or fewer) for a 36-exposure film, which leaves one spare release per roll.
+Use `--backend rpi` on the Raspberry Pi; add `--leader-frames` as for any fresh roll. Keep that state file outside the `roll_<n>` folders.
+
+To avoid the situation, keep spare releases: `--frames-per-roll` sets how many frames are rendered per roll, `--film-capacity` (default 36) how many exposures the film holds; only the film capacity is passed to the sequencer as `--max-frames`. `--frames-per-roll 35` with the default `--film-capacity 36` leaves one spare release per roll, enough for one interrupted exposure. `--film-capacity` must be at least `--frames-per-roll` (exit code 2 otherwise); without it, the capacity recorded in `archive_index.json` when the archive was rendered is used, else 36 (or `--frames-per-roll` if that is larger). Archives rendered before `--film-capacity` existed resume with 36 and a note.
 
 ## Fonts
 

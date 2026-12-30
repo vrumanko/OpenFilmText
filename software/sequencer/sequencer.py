@@ -63,6 +63,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import signal
 import sys
 import time
@@ -75,6 +76,26 @@ DARK_SHROUD_STATES = ("IDLE", "LOAD_FRAME", "DISPLAY_BLACK", "SHUTTER_OPEN", "MI
 HARDWARE_BACKENDS = ("rpi", "gpio")
 STATE_VERSION = 2
 EXPECTED_FRAME_SIZE = (1920, 1080)
+
+
+def parse_frame_list(text: str) -> set[int]:
+    """Parse '3,5-7' into {3, 5, 6, 7}; raise ValueError on anything else."""
+    wanted: set[int] = set()
+    for part in str(text).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m:
+            raise ValueError(f"expected frame numbers like '3,5-7', got {part!r}")
+        lo = int(m.group(1))
+        hi = int(m.group(2)) if m.group(2) else lo
+        if lo < 1 or hi < lo:
+            raise ValueError(f"invalid frame range {part!r}")
+        wanted.update(range(lo, hi + 1))
+    if not wanted:
+        raise ValueError("no frame numbers given")
+    return wanted
 
 
 def utc_now() -> str:
@@ -550,6 +571,10 @@ class Sequencer:
             "backend": self.backend.name,
             "is_dry_run": self.backend.name == "dry-run",
             "unshot_frames": sorted(self.deferred),
+            # Every frame of this run that is not on film yet (deferred, the one
+            # being exposed when a run is interrupted, and the ones after it).
+            # Unlike unshot_frames this is always complete.
+            "remaining_frames": sorted(f.index for f in self.frames if f.index not in set(self.completed)),
             "mode": self.args.mode,
             "manifest": str(self.args.manifest) if getattr(self.args, "manifest", None) else None,
             "frames_total": len(self.frames),
@@ -819,8 +844,11 @@ def parse_args(argv=None):
     p.add_argument("--new-state", action="store_true",
                    help="discard an existing --state-file and start a new roll")
     p.add_argument("--start-frame", type=int, default=None,
-                   help="shoot only frames with this index or higher (e.g. the unshot_frames left on a "
+                   help="shoot only frames with this index or higher (e.g. the frames left over on a "
                         "full roll, on a fresh roll of film with --new-state and a new --state-file)")
+    p.add_argument("--frames", default=None, metavar="LIST",
+                   help="shoot only these frame indices, e.g. '3,5-7' (leftover frames that are not one "
+                        "run to the end of the manifest); cannot be combined with --start-frame")
     p.add_argument("--advance-dwell-ms", type=int, default=1000, help="time to wait for motor advance")
     p.add_argument("--max-frames", type=int, default=36,
                    help="roll capacity in shutter releases (leader + frames, including frames "
@@ -926,6 +954,21 @@ def main(argv=None) -> int:
     except ValueError as exc:
         _print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.frames is not None:
+        if args.start_frame is not None:
+            _print("error: --frames and --start-frame cannot be combined", file=sys.stderr)
+            return 2
+        try:
+            wanted = parse_frame_list(args.frames)
+        except ValueError as exc:
+            _print(f"error: --frames: {exc}", file=sys.stderr)
+            return 2
+        unknown = sorted(wanted - {f.index for f in frames})
+        if unknown:
+            _print(f"error: --frames: frame(s) {format_frames(unknown)} not in the frame list",
+                   file=sys.stderr)
+            return 2
+        frames = [f for f in frames if f.index in wanted]
     if args.start_frame is not None:
         last = max((f.index for f in frames), default=0)
         if args.start_frame < 1 or args.start_frame > last:
@@ -1128,6 +1171,8 @@ def main(argv=None) -> int:
             ],
             "completed_frames": sorted(getattr(seq, "completed", []) or []),
             "unshot_frames": sorted(getattr(seq, "deferred", set()) or []),
+            "remaining_frames": sorted(f.index for f in frames
+                                       if f.index not in set(getattr(seq, "completed", []) or [])),
             "replaced_dry_run_state": bool(getattr(args, "replaced_dry_run_state", False)),
             "shutter_releases": seq.releases,
             "content_fingerprint": args.fingerprint,

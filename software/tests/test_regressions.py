@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -1378,7 +1379,7 @@ class ReportThreeResume(Tmp):
         src = self.write("long.txt", "".join(f"line {i}\n" for i in range(6 * per_page)))
         out = self.root / "arch"
         fpr = 3
-        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr])
+        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr, "--film-capacity", fpr])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertTrue((out / "roll_03" / "manifest.json").is_file())
         self.assertFalse((out / "roll_04").exists())
@@ -1395,14 +1396,16 @@ class ReportThreeResume(Tmp):
         self.assertEqual(ap.roll_state(roll1, "dark-shroud", "dry-run", fpr)[0], "exhausted")
 
         for roll in ("roll_02", "roll_03"):
-            proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr, "--run-sequencer", "--resume"])
+            proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr, "--film-capacity", fpr,
+                        "--run-sequencer", "--resume"])
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("roll 01 is full", proc.stderr)
             self.assertIn("frame(s) 3 were never shot", proc.stderr)
             self.assertIn(f"{roll}/manifest.json", proc.stdout)
             done = json.loads((out / roll / "sequencer_state.json").read_text())["completed_frames"]
             self.assertEqual(done, [1, 2, 3])
-        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr, "--run-sequencer", "--resume"])
+        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", fpr, "--film-capacity", fpr,
+                        "--run-sequencer", "--resume"])
         self.assertEqual(proc.returncode, 3, proc.stderr)
         self.assertIn("some frames were never shot", proc.stderr)
         self.assertIn("--start-frame 3", proc.stderr)
@@ -1416,3 +1419,296 @@ class ReportThreeResume(Tmp):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(sequencer.main(["--manifest", str(roll1 / "manifest.json"),
                                              "--start-frame", "9", "--quiet"]), 2)
+
+
+# ---------------------------------------------------------------------------
+# Release-candidate report (report 4): Q1-Q7
+# ---------------------------------------------------------------------------
+
+class ReportFourLeftovers(Tmp):
+    """Q1/Q2: a full roll with frames missing is skipped by --resume, and the
+    reported leftovers are every manifest frame not in completed_frames."""
+
+    FPR = 4
+
+    def make_archive(self):
+        _a, tiles, _p, *_ = ap.paginate_file("x", rf.load_font(None, 12)[0], 12)
+        per_page = tiles[0].rows
+        # 3 content pages per roll x 3 rolls
+        src = self.write("long.txt", "".join(f"line {i}\n" for i in range(9 * per_page)))
+        out = self.root / "my out"  # a space in the path also covers Q6
+        proc = self.pipeline(src, out)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((out / "roll_03" / "manifest.json").is_file())
+        self.assertFalse((out / "roll_04").exists())
+        return src, out
+
+    def pipeline(self, src, out, *extra):
+        return run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", self.FPR,
+                    "--film-capacity", self.FPR, *extra])
+
+    def roll_seq(self, roll_dir, *extra):
+        return [*map(str, ["--manifest", roll_dir / "manifest.json", "--backend", "dry-run",
+                           "--state-file", roll_dir / "sequencer_state.json", "--mode", "dark-shroud",
+                           "--max-frames", self.FPR, *extra]), "--quiet"]
+
+    def finish_and_recover(self, src, out, roll1, expect_missing):
+        manifest_frames = [f["index"] for f in json.loads((roll1 / "manifest.json").read_text())["frames"]]
+        for roll in ("roll_02", "roll_03"):
+            proc = self.pipeline(src, out, "--run-sequencer", "--resume")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("roll 01 is full", proc.stderr)
+            self.assertIn(f"frame(s) {sequencer.format_frames(expect_missing)} were never shot", proc.stderr)
+            self.assertIn(f"{roll}/manifest.json", proc.stdout)
+            done = json.loads((out / roll / "sequencer_state.json").read_text())["completed_frames"]
+            self.assertEqual(done, [1, 2, 3, 4])
+        proc = self.pipeline(src, out, "--run-sequencer", "--resume")
+        self.assertEqual(proc.returncode, 3, proc.stderr)
+        self.assertIn("some frames were never shot", proc.stderr)
+        line = next(ln for ln in proc.stderr.splitlines() if ln.strip().startswith("roll 01:"))
+        cmd = shlex.split(line.split("->", 1)[1])
+        self.assertEqual(cmd[:2], ["python", "software/sequencer/sequencer.py"])
+        self.assertEqual(cmd[cmd.index("--manifest") + 1], str(roll1 / "manifest.json"))
+        self.assertIn("--start-frame", cmd)
+        self.assertEqual(cmd[cmd.index("--start-frame") + 1], str(expect_missing[0]))
+        state = json.loads((roll1 / "sequencer_state.json").read_text())
+        completed = set(state["completed_frames"])
+        self.assertEqual(sorted(completed | set(expect_missing)), manifest_frames)
+        self.assertFalse(completed & set(expect_missing))
+        # The sequencer itself records the full list of frames not on film.
+        self.assertEqual(state["remaining_frames"], expect_missing)
+        # Running the printed command (on dry-run) puts every missing frame on film.
+        cmd[cmd.index("--backend") + 1] = "dry-run"
+        rec = subprocess.run([sys.executable, *cmd[1:], "--quiet"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(rec.returncode, 0, rec.stderr)
+        left = json.loads(Path(cmd[cmd.index("--state-file") + 1]).read_text())["completed_frames"]
+        self.assertEqual(left, expect_missing)
+        self.assertEqual(sorted(completed | set(left)), manifest_frames)
+
+    def test_q2_interrupted_last_frame_resume_moves_on(self):
+        src, out = self.make_archive()
+        roll1 = out / "roll_01"
+        with Interrupt("display", 4), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sequencer.main(self.roll_seq(roll1)), 1)
+        data = json.loads((roll1 / "sequencer_state.json").read_text())
+        self.assertEqual(data["completed_frames"], [1, 2, 3])
+        self.assertEqual(data["shutter_releases"], 4)
+        self.assertEqual(data["unshot_frames"], [])  # the sequencer never got to write it
+        self.assertEqual(data["remaining_frames"], [4])
+        self.assertEqual(ap.roll_state(roll1, "dark-shroud", "dry-run", self.FPR)[0], "exhausted")
+        self.finish_and_recover(src, out, roll1, [4])
+
+    def test_q1_second_interruption_reports_every_missing_frame(self):
+        src, out = self.make_archive()
+        roll1 = out / "roll_01"
+        with Interrupt("display", 3), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sequencer.main(self.roll_seq(roll1)), 1)
+        # Resume: one release left, frame 3 planned, frame 4 postponed; interrupt frame 3 again.
+        with Interrupt("display", 1), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sequencer.main(self.roll_seq(roll1, "--resume")), 1)
+        data = json.loads((roll1 / "sequencer_state.json").read_text())
+        self.assertEqual(data["completed_frames"], [1, 2])
+        self.assertEqual(data["unshot_frames"], [4])  # incomplete on its own
+        self.assertEqual(data["remaining_frames"], [3, 4])
+        self.assertEqual(ap.roll_missing_frames(roll1), [3, 4])
+        self.finish_and_recover(src, out, roll1, [3, 4])
+
+    def test_q1_non_contiguous_leftovers_use_frames_list(self):
+        out = self.root / "arch"
+        roll = out / "roll_01"
+        manifest = make_manifest(roll, 5)
+        cmd = ap.recovery_command(out, 1, [3, 5], 36)
+        self.assertNotIn("--start-frame", cmd)
+        self.assertEqual(cmd[cmd.index("--frames") + 1], "3,5")
+        self.assertEqual(ap.recovery_command(out, 1, [4, 5], 36)[4:6], ["--start-frame", "4"])
+        st = self.root / "left.json"
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc = sequencer.main(["--manifest", str(manifest), "--frames", "3,5", "--state-file", str(st),
+                                 "--quiet"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(st.read_text())["completed_frames"], [3, 5])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(sequencer.main(["--manifest", str(manifest), "--frames", "3,9", "--quiet"]), 2)
+            self.assertEqual(sequencer.main(["--manifest", str(manifest), "--frames", "3", "--start-frame",
+                                             "3", "--quiet"]), 2)
+            self.assertEqual(sequencer.main(["--manifest", str(manifest), "--frames", "x", "--quiet"]), 2)
+        self.assertEqual(sequencer.parse_frame_list("3, 5-7"), {3, 5, 6, 7})
+
+
+class ReportFourFilmCapacity(Tmp):
+    """Q3: --frames-per-roll 35 with the default --film-capacity 36 keeps a spare release."""
+
+    def test_q3_spare_release_lets_interrupted_roll_finish(self):
+        _a, tiles, _p, *_ = ap.paginate_file("x", rf.load_font(None, 12)[0], 12)
+        per_page = tiles[0].rows
+        src = self.write("long.txt", "".join(f"line {i}\n" for i in range(34 * per_page)))
+        out = self.root / "arch"
+        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", "35"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("film capacity: 36", proc.stdout)
+        roll1 = out / "roll_01"
+        manifest = json.loads((roll1 / "manifest.json").read_text())
+        self.assertEqual(len(manifest["frames"]), 35)
+        self.assertEqual(manifest["film_capacity"], 36)
+        self.assertEqual(json.loads((out / "archive_index.json").read_text())["film_capacity"], 36)
+        seq = [*map(str, ["--manifest", roll1 / "manifest.json", "--backend", "dry-run", "--state-file",
+                          roll1 / "sequencer_state.json", "--mode", "dark-shroud", "--max-frames", 36]), "--quiet"]
+        with Interrupt("display", 10), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sequencer.main(seq), 1)
+        proc = run([PIPELINE, src, "--out-dir", out, "--frames-per-roll", "35", "--run-sequencer", "--resume"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cmd_line = next(ln for ln in proc.stdout.splitlines() if ln.startswith("sequencer:"))
+        self.assertIn("--max-frames 36", cmd_line)
+        data = json.loads((roll1 / "sequencer_state.json").read_text())
+        self.assertEqual(data["completed_frames"], list(range(1, 36)))
+        self.assertEqual(data["shutter_releases"], 36)
+        self.assertEqual(data["remaining_frames"], [])
+
+    def test_q3_film_capacity_validation(self):
+        src = self.write("a.txt", "content\n")
+        for cap in ("35", "0", "-1"):
+            proc = run([PIPELINE, src, "--out-dir", self.root / "o", "--frames-per-roll", "36",
+                        "--film-capacity", cap])
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn("--film-capacity", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+        proc = run([PIPELINE, src, "--out-dir", self.root / "o", "--frames-per-roll", "20",
+                    "--film-capacity", "24", "--run-sequencer"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("--max-frames 24", proc.stdout)
+
+    def test_q3_older_archive_without_capacity_resumes(self):
+        src = self.write("a.txt", "content\n")
+        out = self.root / "old"
+        self.assertEqual(run([PIPELINE, src, "--out-dir", out, "--film-capacity", "40"]).returncode, 0)
+        # Recorded capacity is reused when not given again.
+        proc = run([PIPELINE, src, "--out-dir", out, "--run-sequencer"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("--max-frames 40", proc.stdout)
+        # Simulate an archive rendered before film_capacity existed.
+        index_path = out / "archive_index.json"
+        index = json.loads(index_path.read_text())
+        index.pop("film_capacity")
+        index_path.write_text(json.dumps(index))
+        for roll in out.glob("roll_*/manifest.json"):
+            m = json.loads(roll.read_text())
+            m.pop("film_capacity")
+            roll.write_text(json.dumps(m))
+        proc = run([PIPELINE, src, "--out-dir", out, "--run-sequencer", "--resume"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("older version", proc.stderr)
+        self.assertIn("all rolls already completed", proc.stdout)
+        self.assertEqual(json.loads(index_path.read_text())["film_capacity"], 36)
+
+
+class ReportFourFont(Tmp):
+    """Q4: an existing but unloadable --font file warns before falling back."""
+
+    def test_q4_unloadable_font_warns(self):
+        bad = self.write("broken.ttf", "")
+        rf._FONT_WARNED.discard(str(bad))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            _font, name = rf.load_font(str(bad), 12)
+        self.assertNotEqual(name, str(bad))
+        self.assertIn("cannot be loaded", err.getvalue())
+        self.assertIn(str(bad), err.getvalue())
+        src = self.write("a.txt", "hello\n")
+        proc = run([RENDERER, src, "--output", self.root / "frames", "--font", bad])
+        self.assertIn("cannot be loaded", proc.stderr)
+        proc = run([PIPELINE, src, "--out-dir", self.root / "arch", "--font", bad])
+        self.assertIn("cannot be loaded", proc.stderr)
+
+    def test_q4_readme_fallback_order_matches_code(self):
+        readme = (SOFTWARE / "README.md").read_text(encoding="utf-8")
+        self.assertFalse("falls back to DejaVu Sans Mono / Liberation Mono / Menlo" in readme)
+        self.assertIn("JetBrains Mono, IBM Plex Mono", readme)
+
+
+class ReportFourOverwrite(Tmp):
+    """Q5: --overwrite refuses damaged/legacy state files and unlisted frame files."""
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.write("a.txt", "first\n")
+        self.b = self.write("b.txt", "second\n")
+        self.out = self.root / "out"
+        self.assertEqual(run([PIPELINE, self.a, "--out-dir", self.out]).returncode, 0)
+        self.state = self.out / "roll_01" / "sequencer_state.json"
+
+    def overwrite(self):
+        return run([PIPELINE, self.b, "--out-dir", self.out, "--overwrite"])
+
+    def assert_refused(self, *needles):
+        proc = self.overwrite()
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("--overwrite refused", proc.stderr)
+        for n in needles:
+            self.assertIn(n, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertTrue((self.out / "roll_01" / "manifest.json").is_file())
+
+    def test_q5_damaged_state_blocks_overwrite(self):
+        self.state.write_text('{"backend": "rpi", "completed_frames": [1, 2], "shutter_rel')
+        self.assert_refused("cannot be read")
+        self.assertTrue(self.state.is_file())
+
+    def test_q5_legacy_state_without_backend_blocks_overwrite(self):
+        self.state.write_text(json.dumps({"completed_frames": [1], "shutter_releases": 1}))
+        self.assert_refused("not which backend")
+        self.state.write_text(json.dumps({"completed_frames": [], "shutter_releases": 2}))
+        self.assert_refused("not which backend")
+        # No progress recorded: nothing on film, overwrite proceeds.
+        self.state.write_text(json.dumps({"completed_frames": [], "shutter_releases": 0}))
+        self.assertEqual(self.overwrite().returncode, 0)
+
+    def test_q5_unlisted_frame_file_blocks_overwrite(self):
+        extra = self.out / "roll_01" / "frame_0099.png"
+        extra.write_bytes(b"user scan")
+        self.assert_refused("frame_0099.png", "did not write")
+        self.assertEqual(extra.read_bytes(), b"user scan")
+        extra.unlink()
+        # Clean archive and dry-run state still overwrite.
+        self.assertEqual(run([PIPELINE, self.a, "--out-dir", self.out, "--run-sequencer"]).returncode, 0)
+        self.assertEqual(self.overwrite().returncode, 0)
+        self.assertFalse(self.state.exists())
+
+
+class ReportFourQuoting(Tmp):
+    """Q6: the printed leftover command survives paths with spaces."""
+
+    def test_q6_summary_paths_are_quoted(self):
+        out = self.root / "my out"
+        make_manifest(out / "roll_01", 4)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ap.print_unshot_summary(out, [(1, [4])], 36)
+        line = next(ln for ln in err.getvalue().splitlines() if "roll 01:" in ln)
+        args = shlex.split(line.split("->", 1)[1])
+        self.assertEqual(args[args.index("--manifest") + 1], str(out / "roll_01" / "manifest.json"))
+        self.assertEqual(args[args.index("--state-file") + 1], str(out / "leftover_roll_01_state.json"))
+        self.assertEqual(args[args.index("--start-frame") + 1], "4")
+        self.assertEqual(args[args.index("--max-frames") + 1], "36")
+
+
+class ReportFourCombining(unittest.TestCase):
+    """Q7: a base letter and its combining accents always stay on one line."""
+
+    def test_q7_combining_marks_stay_with_base(self):
+        font, _ = rf.load_font(None, 12)
+        word = "e\u0301" * 320
+        for mode in ("word", "char"):
+            lines = rf.wrap_paragraph(word, 80, mode, font, 600)
+            self.assertGreater(len(lines), 1)
+            self.assertEqual("".join(lines), word)
+            for ln in lines:
+                self.assertFalse(rf.is_combining_mark(ln[0]), repr(ln[:3]))
+
+    def test_q7_pathological_cluster_still_progresses(self):
+        fitter = rf.LineFitter(10)
+        s = "a" + "\u0301" * 50
+        n = fitter.longest_prefix(s)
+        self.assertGreater(n, 0)  # cluster longer than a line: break inside it rather than loop
+        self.assertEqual(rf.LineFitter(10).longest_prefix("abcdefghe\u0301\u0302x"), 8)
+
